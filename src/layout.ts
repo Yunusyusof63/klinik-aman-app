@@ -70,10 +70,11 @@ export function baseStyles(): string {
 
     /* Papan pemuka gaya kad statistik + sorotan gelap */
     .greeting { font-size:1.3rem; font-weight:800; color:var(--brand-dark); margin:0 0 2px; letter-spacing:-.01em; }
-    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
-    .stat-card { background:var(--surface); border-radius:16px; padding:16px; border:1px solid var(--line); box-shadow:0 2px 14px rgba(11,107,79,.06); }
-    .stat-icon { width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center; margin-bottom:12px; }
-    .stat-icon svg { width:19px; height:19px; }
+    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:8px; margin-bottom:14px; }
+    .stat-card { background:var(--surface); border-radius:14px; padding:10px 12px; border:1px solid var(--line); box-shadow:0 2px 14px rgba(11,107,79,.06); display:flex; align-items:center; gap:10px; }
+    .stat-icon { width:30px; height:30px; border-radius:9px; display:flex; align-items:center; justify-content:center; flex:none; margin-bottom:0; }
+    .stat-icon svg { width:15px; height:15px; }
+    .stat-text { min-width:0; }
     .stat-icon-purple { background:#EDE9FE; color:#7C5CFC; }
     .stat-icon-blue { background:#DBEAFE; color:#2563EB; }
     .stat-icon-orange { background:#FFEDD5; color:#EA580C; }
@@ -81,8 +82,8 @@ export function baseStyles(): string {
     .stat-icon-red { background:#FEE2E2; color:#DC2626; }
     .stat-icon-green { background:#DCFCE7; color:#16A34A; }
     .stat-icon-cyan { background:#CFFAFE; color:#0891B2; }
-    .stat-label { font-size:.8rem; color:var(--muted); font-weight:500; margin:0 0 3px; }
-    .stat-value { font-size:1.45rem; font-weight:800; color:var(--ink); letter-spacing:-.01em; }
+    .stat-label { font-size:.68rem; color:var(--muted); font-weight:500; margin:0 0 1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .stat-value { font-size:1.05rem; font-weight:800; color:var(--ink); letter-spacing:-.01em; }
     .dark-card { background:var(--brand-dark); color:#fff; border-radius:18px; padding:20px; margin-bottom:14px; border:none; box-shadow:0 10px 26px rgba(6,61,46,.32); }
     .dark-card .queue-number { color:#fff; }
     .dark-card .muted { color:rgba(255,255,255,.65); }

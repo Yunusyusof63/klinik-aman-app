@@ -202,33 +202,45 @@ adminRoute.get('/admin', async (c) => {
     <div class="stat-grid">
       <div class="stat-card">
         <div class="stat-icon stat-icon-purple">${ikonStat.menunggu}</div>
-        <p class="stat-label">Menunggu Sekarang</p>
-        <p class="stat-value">${menunggu.length}</p>
+        <div class="stat-text">
+          <p class="stat-label">Menunggu Sekarang</p>
+          <p class="stat-value">${menunggu.length}</p>
+        </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon stat-icon-blue">${ikonStat.pesakit}</div>
-        <p class="stat-label">Pesakit Hari Ini</p>
-        <p class="stat-value">${pesakitHariIni[0].n}</p>
+        <div class="stat-text">
+          <p class="stat-label">Pesakit Hari Ini</p>
+          <p class="stat-value">${pesakitHariIni[0].n}</p>
+        </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon stat-icon-orange">${ikonStat.wang}</div>
-        <p class="stat-label">Pendapatan Hari Ini</p>
-        <p class="stat-value">RM ${Number(pendapatanHariIni[0].jumlah).toFixed(0)}</p>
+        <div class="stat-text">
+          <p class="stat-label">Pendapatan Hari Ini</p>
+          <p class="stat-value">RM ${Number(pendapatanHariIni[0].jumlah).toFixed(0)}</p>
+        </div>
       </div>
       <div class="stat-card">
         <div class="stat-icon stat-icon-pink">${ikonStat.selesai}</div>
-        <p class="stat-label">Selesai Hari Ini</p>
-        <p class="stat-value">${selesaiHariIni[0].n}</p>
+        <div class="stat-text">
+          <p class="stat-label">Selesai Hari Ini</p>
+          <p class="stat-value">${selesaiHariIni[0].n}</p>
+        </div>
       </div>
-      <a class="stat-card" href="/admin/ubat" style="text-decoration:none;color:inherit;display:block;">
+      <a class="stat-card" href="/admin/ubat" style="text-decoration:none;color:inherit;">
         <div class="stat-icon ${stokRendah.length ? 'stat-icon-red' : 'stat-icon-green'}">${ikonStat.ubat}</div>
-        <p class="stat-label">Stok Ubat Rendah</p>
-        <p class="stat-value">${stokRendah.length}</p>
+        <div class="stat-text">
+          <p class="stat-label">Stok Ubat Rendah</p>
+          <p class="stat-value">${stokRendah.length}</p>
+        </div>
       </a>
       <div class="stat-card">
         <div class="stat-icon stat-icon-cyan">${ikonStat.purataMasa}</div>
-        <p class="stat-label">Purata Masa Tunggu</p>
-        <p class="stat-value">${purataTunggu > 0 ? purataTunggu + ' min' : '-'}</p>
+        <div class="stat-text">
+          <p class="stat-label">Purata Masa Tunggu</p>
+          <p class="stat-value">${purataTunggu > 0 ? purataTunggu + ' min' : '-'}</p>
+        </div>
       </div>
     </div>
 
