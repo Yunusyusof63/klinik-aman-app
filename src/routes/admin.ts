@@ -118,6 +118,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/paparan">Paparan</a>
         <a href="/admin/akaun">Akaun Klinik</a>
         <a href="/admin/staff">Staff</a>
+        <a href="/admin/pelanggan">Senarai Pelanggan</a>
         <a href="/admin/doktor">Doktor</a>
         <a href="/admin/ubat">Stok Ubat</a>
         <a href="/admin/supplier">Supplier</a>
