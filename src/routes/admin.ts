@@ -3,9 +3,18 @@ import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
-import { buatResitPdf, buatSijilMcPdf } from '../pdf';
+import { buatSijilMcPdf } from '../pdf';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
+
+// Tukar no. telefon tempatan (cth. 012-3456789) kepada format antarabangsa
+// tanpa simbol, untuk pautan wa.me (cth. 60123456789).
+function noTelefonWa(noTelefon: string): string {
+  let digit = (noTelefon || '').replace(/\D/g, '');
+  if (digit.startsWith('0')) digit = '60' + digit.slice(1);
+  else if (!digit.startsWith('60')) digit = '60' + digit;
+  return digit;
+}
 
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
 // kehadiran staff berada berdekatan klinik.
@@ -985,25 +994,55 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
 });
 
 adminRoute.post('/admin/bayaran/:id', async (c) => {
-  const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const id = c.req.param('id');
   const form = await c.req.formData();
   const jumlahRm = parseFloat(String(form.get('jumlah_rm') || '0'));
   const kaedah = String(form.get('kaedah') || 'tunai');
-  const rows = await db`SELECT nama FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT nama, no_telefon FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noResit = 'RST' + Date.now();
   await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
+  // Lepas rekod bayaran, bawa admin ke skrin pengesahan (bukan terus buka
+  // PDF) supaya admin boleh terus tekan butang "Hantar ke WhatsApp".
+  return c.redirect(`/admin/resit/${noResit}`);
+});
 
-  const tarikh = new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
-  const pdfBytes = await buatResitPdf({ tetapan, noResit, nama, jumlahRm, kaedah, tarikh });
-  return new Response(pdfBytes, {
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="resit-${noResit}.pdf"`,
-    },
-  });
+// Skrin pengesahan lepas resit dijana — paparkan ringkasan + butang buka
+// WhatsApp pelanggan (mesej sedia diisi dengan pautan resit awam), dan
+// pautan lihat/muat turun PDF resit terus.
+adminRoute.get('/admin/resit/:noResit', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const noResit = c.req.param('noResit');
+  const rows = await db`
+    SELECT b.jumlah_rm, b.kaedah, b.dicipta_pada, g.nama, g.no_telefon
+    FROM bayaran b
+    JOIN pesakit_giliran g ON g.id = b.giliran_id
+    WHERE b.no_resit = ${noResit}
+  `;
+  if (rows.length === 0) {
+    return c.html(page({ title: 'Resit Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Resit tidak dijumpai.</p><p class="top-link" style="text-align:center;"><a href="/admin">Kembali</a></p>' }));
+  }
+  const r = rows[0] as any;
+  const url = new URL(c.req.url);
+  const pautanResit = `${url.protocol}//${url.host}/resit/${noResit}`;
+  const mesej = `Salam ${r.nama}, berikut resit pembayaran anda di ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, No. Resit: ${noResit}). Lihat/muat turun resit di: ${pautanResit}`;
+  const pautanWa = `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
+  const body = `
+    <h1>Resit Berjaya Dijana</h1>
+    <div class="card" style="text-align:center;">
+      <p><b>${escapeHtml(r.nama)}</b></p>
+      <p class="muted">No. Resit: ${escapeHtml(noResit)}</p>
+      <p style="font-size:1.3rem;font-weight:700;color:#0f5132;">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
+      <div class="actions">
+        <a class="btn" href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">📲 Hantar Resit ke WhatsApp Pelanggan</a>
+        <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">Lihat / Muat Turun Resit (PDF)</a>
+      </div>
+    </div>
+    <p class="top-link" style="text-align:center;"><a href="/admin">Kembali ke Dashboard</a></p>
+  `;
+  return c.html(page({ title: 'Resit Berjaya Dijana', appName: tetapan.nama_klinik, body }));
 });
 
 adminRoute.get('/admin/mc/:id', async (c) => {

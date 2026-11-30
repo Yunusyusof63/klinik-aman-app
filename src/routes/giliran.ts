@@ -3,8 +3,35 @@ import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
+import { buatResitPdf } from '../pdf';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
+
+// Pautan resit awam (tiada login) — supaya boleh dikongsi terus ke
+// WhatsApp pelanggan selepas admin rekod bayaran.
+giliranRoute.get('/resit/:noResit', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const noResit = c.req.param('noResit');
+  const rows = await db`
+    SELECT b.jumlah_rm, b.kaedah, b.dicipta_pada, g.nama
+    FROM bayaran b
+    JOIN pesakit_giliran g ON g.id = b.giliran_id
+    WHERE b.no_resit = ${noResit}
+  `;
+  if (rows.length === 0) {
+    return c.html(page({ title: 'Resit Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Resit tidak dijumpai atau pautan tidak sah.</p>' }));
+  }
+  const r = rows[0] as any;
+  const tarikh = new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(r.dicipta_pada));
+  const pdfBytes = await buatResitPdf({ tetapan, noResit, nama: r.nama, jumlahRm: Number(r.jumlah_rm), kaedah: r.kaedah || 'tunai', tarikh });
+  return new Response(pdfBytes, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="resit-${noResit}.pdf"`,
+    },
+  });
+});
 
 const ocrScript = `
 <script>

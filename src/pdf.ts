@@ -1,5 +1,38 @@
-import { PDFDocument, StandardFonts, rgb } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFImage } from 'pdf-lib';
 import type { TetapanKlinik } from './db';
+
+// Cuba benamkan logo klinik ke dalam PDF — terima URL data: (base64) atau
+// URL luaran biasa. Jika gagal (tiada logo, URL rosak, format tak disokong),
+// pulangkan null senyap sahaja supaya resit/sijil tetap dijana tanpa logo.
+async function embedLogo(doc: PDFDocument, logoUrl: string | undefined | null): Promise<PDFImage | null> {
+  if (!logoUrl) return null;
+  try {
+    let bytes: Uint8Array;
+    let mime = '';
+    if (logoUrl.startsWith('data:')) {
+      const padanan = logoUrl.match(/^data:([^;]+);base64,(.*)$/);
+      if (!padanan) return null;
+      mime = padanan[1];
+      const binari = atob(padanan[2]);
+      bytes = new Uint8Array(binari.length);
+      for (let i = 0; i < binari.length; i++) bytes[i] = binari.charCodeAt(i);
+    } else {
+      const res = await fetch(logoUrl);
+      if (!res.ok) return null;
+      mime = res.headers.get('content-type') || '';
+      bytes = new Uint8Array(await res.arrayBuffer());
+    }
+    if (mime.includes('png') || (bytes[0] === 0x89 && bytes[1] === 0x50)) {
+      return await doc.embedPng(bytes);
+    }
+    if (mime.includes('jpeg') || mime.includes('jpg') || (bytes[0] === 0xff && bytes[1] === 0xd8)) {
+      return await doc.embedJpg(bytes);
+    }
+    return null;
+  } catch (e) {
+    return null;
+  }
+}
 
 export async function buatResitPdf(opts: {
   tetapan: TetapanKlinik;
@@ -9,27 +42,37 @@ export async function buatResitPdf(opts: {
   kaedah: string;
   tarikh: string;
 }): Promise<Uint8Array> {
+  const lebarMuka = 420;
   const doc = await PDFDocument.create();
-  const page = doc.addPage([420, 520]);
+  const page = doc.addPage([lebarMuka, 560]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  let y = 480;
-  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb> } = {}) => {
-    page.drawText(text, {
-      x: opts2.x ?? 40,
-      y,
-      size: opts2.size ?? 11,
-      font: opts2.f ?? font,
-      color: opts2.color ?? rgb(0.05, 0.05, 0.05),
-    });
-    y -= (opts2.size ?? 11) + 8;
+  let y = 520;
+  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean } = {}) => {
+    const size = opts2.size ?? 11;
+    const f = opts2.f ?? font;
+    let x = opts2.x ?? 40;
+    if (opts2.center) {
+      const w = f.widthOfTextAtSize(text, size);
+      x = (lebarMuka - w) / 2;
+    }
+    page.drawText(text, { x, y, size, font: f, color: opts2.color ?? rgb(0.05, 0.05, 0.05) });
+    y -= size + 8;
   };
 
-  draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2) });
-  draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35) });
-  if (opts.tetapan.no_telefon) draw(`Tel: ${opts.tetapan.no_telefon}`, { size: 9, color: rgb(0.35, 0.35, 0.35) });
+  const logo = await embedLogo(doc, opts.tetapan.logo_url);
+  if (logo) {
+    const logoH = 54;
+    const logoW = (logo.width / logo.height) * logoH;
+    page.drawImage(logo, { x: (lebarMuka - logoW) / 2, y: y - logoH + 14, width: logoW, height: logoH });
+    y -= logoH + 6;
+  }
+
+  draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
+  draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
+  if (opts.tetapan.no_telefon) draw(`Tel: ${opts.tetapan.no_telefon}`, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   y -= 10;
-  draw('RESIT RASMI', { size: 13, f: bold });
+  draw('RESIT RASMI', { size: 13, f: bold, center: true });
   y -= 4;
   draw(`No. Resit: ${opts.noResit}`);
   draw(`Tarikh: ${opts.tarikh}`);
@@ -38,7 +81,9 @@ export async function buatResitPdf(opts: {
   y -= 6;
   draw(`Jumlah Dibayar: RM ${opts.jumlahRm.toFixed(2)}`, { size: 13, f: bold, color: rgb(0.06, 0.32, 0.2) });
   y -= 20;
-  draw('Terima kasih atas kunjungan anda.', { size: 9, color: rgb(0.4, 0.4, 0.4) });
+  draw('Terima kasih atas kunjungan anda.', { size: 9, color: rgb(0.4, 0.4, 0.4), center: true });
+  y -= 4;
+  draw('Resit ini dijana secara komputer.', { size: 8, color: rgb(0.55, 0.55, 0.55), center: true });
 
   return doc.save();
 }
