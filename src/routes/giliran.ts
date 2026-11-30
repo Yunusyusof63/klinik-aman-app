@@ -20,10 +20,15 @@ async function scanIc(sisi, inputId, statusId) {
     fd.append('sisi', sisi);
     const res = await fetch('/giliran/ocr-ic', { method: 'POST', body: fd });
     const data = await res.json();
-    if (data.nama) document.getElementById('nama').value = data.nama;
-    if (data.no_kp) document.getElementById('no_kp').value = data.no_kp;
-    if (data.alamat) document.getElementById('alamat').value = data.alamat;
-    status.textContent = 'Imbasan selesai. Sila semak & betulkan jika perlu.';
+    let isi = false;
+    if (data.nama) { document.getElementById('nama').value = data.nama; isi = true; }
+    if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; isi = true; }
+    if (data.alamat) { document.getElementById('alamat').value = data.alamat; isi = true; }
+    if (isi) {
+      status.textContent = 'Imbasan selesai. Sila semak & betulkan jika perlu.';
+    } else {
+      status.textContent = 'Tiada maklumat dikesan. Sila isi manual. [' + (data._debug || data.error || 'tiada respons') + ']';
+    }
   } catch (e) {
     status.textContent = 'Imbasan gagal, sila isi secara manual.';
   }

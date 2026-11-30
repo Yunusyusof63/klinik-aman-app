@@ -56,11 +56,16 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
 
   const responseText: string = result?.response || '';
   const parsed = extractJson(responseText);
-  if (!parsed) return {};
 
-  const out: Partial<IcData> = {};
-  if (typeof parsed.nama === 'string') out.nama = parsed.nama.trim();
-  if (typeof parsed.no_kp === 'string') out.no_kp = parsed.no_kp.trim();
-  if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
+  const out: Partial<IcData> & { _debug?: string } = {};
+  if (parsed) {
+    if (typeof parsed.nama === 'string') out.nama = parsed.nama.trim();
+    if (typeof parsed.no_kp === 'string') out.no_kp = parsed.no_kp.trim();
+    if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
+  }
+  // Sementara: sertakan respons mentah model untuk diagnosis jika tiada medan berjaya diisi.
+  if (!out.nama && !out.no_kp && !out.alamat) {
+    out._debug = responseText.slice(0, 500);
+  }
   return out;
 }
