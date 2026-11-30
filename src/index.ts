@@ -8,6 +8,16 @@ import { adminRoute } from './routes/admin';
 
 const app = new Hono<{ Bindings: Env }>();
 
+// Aplikasi ini 100% dinamik (data giliran berubah setiap saat), jadi pastikan
+// Cloudflare/browser TIDAK cache mana-mana respons. Tanpa ini, zon Cloudflare
+// (yang mungkin ada peraturan cache sedia ada untuk domain bookmyride.com.mx)
+// boleh simpan salinan lama /paparan dan /paparan/status, menyebabkan papan
+// paparan nampak "beku" walaupun kod & data di server dah terkini.
+app.use('*', async (c, next) => {
+  await next();
+  c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+});
+
 app.get('/', async (c) => {
   const tetapan = await getTetapan(c.env);
   const body = `
