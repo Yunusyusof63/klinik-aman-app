@@ -257,6 +257,7 @@ giliranRoute.post('/giliran/semak', async (c) => {
   const rows = await db`
     SELECT id FROM pesakit_giliran
     WHERE no_telefon = ${no_telefon}
+      AND status = 'menunggu'
       AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
     ORDER BY dicipta_pada DESC LIMIT 1
   `;
