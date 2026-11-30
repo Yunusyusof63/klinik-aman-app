@@ -25,6 +25,22 @@ const ikonNav = {
   rekod: svgIkon('<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="16" y2="15"/>'),
 };
 
+// Ikon untuk kad statistik di dashboard (gaya "icon badge" bulat berwarna).
+const ikonStat = {
+  menunggu: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M12 7v5l4 2"/>'),
+  pesakit: svgIkon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>'),
+  wang: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M9.5 15.5c.5 1 1.5 1.5 2.7 1.5 1.8 0 3-1 3-2.3 0-3-6-1.3-6-4.2 0-1.3 1.3-2.3 3-2.3 1.2 0 2.2.5 2.7 1.5M12 6.5v1.2M12 16.3v1.2"/>'),
+  selesai: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>'),
+};
+
+function sapaanMasa(): string {
+  const jam = parseInt(new Intl.DateTimeFormat('en-GB', { hour: '2-digit', hour12: false, timeZone: 'Asia/Kuala_Lumpur' }).format(new Date()), 10);
+  if (jam < 12) return 'Selamat Pagi';
+  if (jam < 15) return 'Selamat Tengah Hari';
+  if (jam < 19) return 'Selamat Petang';
+  return 'Selamat Malam';
+}
+
 // Tukar no. telefon tempatan (cth. 012-3456789) kepada format antarabangsa
 // tanpa simbol, untuk pautan wa.me (cth. 60123456789).
 function noTelefonWa(noTelefon: string): string {
@@ -127,6 +143,9 @@ adminRoute.get('/admin', async (c) => {
   const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
   const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
+  const pesakitHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
+  const selesaiHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
+  const pendapatanHariIni = await db`SELECT COALESCE(SUM(jumlah_rm),0)::numeric AS jumlah FROM bayaran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
@@ -166,8 +185,35 @@ adminRoute.get('/admin', async (c) => {
         <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>Rekod Perubatan</a>
       </div>
     </details>
-    <div class="card">
-      <h2>Sedang Dilayan (${sedang ? 1 : 0})</h2>
+
+    <p class="greeting">${sapaanMasa()}</p>
+    <p class="muted" style="margin:0 0 16px;">Ringkasan klinik hari ini</p>
+
+    <div class="stat-grid">
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-purple">${ikonStat.menunggu}</div>
+        <p class="stat-label">Menunggu Sekarang</p>
+        <p class="stat-value">${menunggu.length}</p>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-blue">${ikonStat.pesakit}</div>
+        <p class="stat-label">Pesakit Hari Ini</p>
+        <p class="stat-value">${pesakitHariIni[0].n}</p>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-orange">${ikonStat.wang}</div>
+        <p class="stat-label">Pendapatan Hari Ini</p>
+        <p class="stat-value">RM ${Number(pendapatanHariIni[0].jumlah).toFixed(0)}</p>
+      </div>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-pink">${ikonStat.selesai}</div>
+        <p class="stat-label">Selesai Hari Ini</p>
+        <p class="stat-value">${selesaiHariIni[0].n}</p>
+      </div>
+    </div>
+
+    <div class="dark-card">
+      <h2 style="color:#fff;margin-top:0;">Sedang Dilayan (${sedang ? 1 : 0})</h2>
       ${sedangBody}
     </div>
     <div class="card">

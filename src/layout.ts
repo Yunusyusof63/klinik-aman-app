@@ -51,15 +51,14 @@ export function baseStyles(): string {
     th, td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); }
     a { color:var(--brand); }
     .top-link { font-size:.85rem; }
-    .nav-bar { display:block; background:var(--brand-dark); margin:0 -16px 16px; }
+    .nav-bar { display:block; background:var(--brand-dark); margin:0 -16px 16px; border-radius:0 0 18px 18px; overflow:hidden; }
     .nav-bar summary { list-style:none; cursor:pointer; user-select:none; color:#fff; font-size:1.02rem; font-weight:600; padding:13px 16px; display:flex; align-items:center; gap:9px; }
     .nav-bar summary::-webkit-details-marker, .nav-bar summary::marker { display:none; content:''; }
-    .nav-bar[open] summary { background:#042A20; }
-    .nav-menu-list { background:#fff; border-top:1px solid rgba(255,255,255,.12); }
-    .nav-menu-list a { display:flex; align-items:center; gap:11px; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:.95rem; font-weight:500; border-bottom:1px solid var(--line); }
-    .nav-menu-list a:last-child { border-bottom:none; }
-    .nav-menu-list a:active { background:var(--bg); }
-    .nav-ikon { flex:none; width:18px; height:18px; color:var(--brand); display:flex; }
+    .nav-bar[open] summary { background:rgba(0,0,0,.15); }
+    .nav-menu-list { background:var(--brand-dark); padding:4px 10px 12px; }
+    .nav-menu-list a { display:flex; align-items:center; gap:11px; padding:11px 14px; color:rgba(255,255,255,.75); text-decoration:none; font-size:.94rem; font-weight:500; border-radius:10px; margin-bottom:2px; }
+    .nav-menu-list a:active { background:rgba(255,255,255,.14); color:#fff; }
+    .nav-ikon { flex:none; width:18px; height:18px; color:var(--gold); display:flex; }
     .nav-ikon svg { width:18px; height:18px; }
     .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:50%; background:var(--brand-dark); color:var(--gold); display:flex; align-items:center; justify-content:center; font-size:1.9rem; font-weight:700; line-height:1; box-shadow:0 6px 18px rgba(6,61,46,.4); text-decoration:none; z-index:50; }
     .badge { display:inline-block; padding:3px 11px; border-radius:20px; font-size:.76rem; font-weight:700; }
@@ -68,6 +67,26 @@ export function baseStyles(): string {
     .badge-selesai { background:var(--brand-pale); color:var(--brand); }
     @keyframes kelip-merah { 0%, 100% { opacity:1; } 50% { opacity:0.25; } }
     .notis-kelip { animation: kelip-merah 1s infinite; color:var(--danger); font-weight:700; }
+
+    /* Papan pemuka gaya kad statistik + sorotan gelap */
+    .greeting { font-size:1.3rem; font-weight:800; color:var(--brand-dark); margin:0 0 2px; letter-spacing:-.01em; }
+    .stat-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:14px; }
+    .stat-card { background:var(--surface); border-radius:16px; padding:16px; border:1px solid var(--line); box-shadow:0 2px 14px rgba(11,107,79,.06); }
+    .stat-icon { width:38px; height:38px; border-radius:12px; display:flex; align-items:center; justify-content:center; margin-bottom:12px; }
+    .stat-icon svg { width:19px; height:19px; }
+    .stat-icon-purple { background:#EDE9FE; color:#7C5CFC; }
+    .stat-icon-blue { background:#DBEAFE; color:#2563EB; }
+    .stat-icon-orange { background:#FFEDD5; color:#EA580C; }
+    .stat-icon-pink { background:#FCE7F3; color:#DB2777; }
+    .stat-label { font-size:.8rem; color:var(--muted); font-weight:500; margin:0 0 3px; }
+    .stat-value { font-size:1.45rem; font-weight:800; color:var(--ink); letter-spacing:-.01em; }
+    .dark-card { background:var(--brand-dark); color:#fff; border-radius:18px; padding:20px; margin-bottom:14px; border:none; box-shadow:0 10px 26px rgba(6,61,46,.32); }
+    .dark-card .queue-number { color:#fff; }
+    .dark-card .muted { color:rgba(255,255,255,.65); }
+    .dark-card .btn-secondary { background:rgba(255,255,255,.08); color:#fff; border:1.5px solid rgba(255,255,255,.35); }
+    .dark-card .btn-secondary:hover { background:rgba(255,255,255,.18); }
+    .dark-card form > button:not(.btn-secondary), .dark-card > button:not(.btn-secondary) { background:var(--gold); color:var(--brand-dark); }
+    .dark-card form > button:not(.btn-secondary):hover, .dark-card > button:not(.btn-secondary):hover { background:#C9971F; }
   </style>`;
 }
 
