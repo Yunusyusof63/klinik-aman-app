@@ -98,29 +98,36 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number }): string {
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean }): string {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+  const gated = !!opts.gated;
   return `
     <div class="card" style="text-align:center;">
-      <p class="muted">Nombor giliran anda</p>
-      <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
-      <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
-      <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-      <button id="btn-aktif-bunyi" style="margin-top:16px;width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;">
-        <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
-        <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
-      </button>
+      ${gated ? `<button id="btn-dapatkan" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>` : ''}
+      <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
+        <p class="muted">Nombor giliran anda</p>
+        <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
+        <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
+        <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
+        <button id="btn-aktif-bunyi" style="margin-top:16px;width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;">
+          <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
+          <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
+        </button>
+      </div>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
     </div>
     <script>
     (function () {
       var id = ${JSON.stringify(String(opts.id))};
+      var gated = ${JSON.stringify(gated)};
       var statusLabelMap = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
       var statusBadge = document.getElementById('status-badge');
       var bakiWrap = document.getElementById('baki-wrap');
       var noSemasaEl = document.getElementById('no-semasa');
       var bakiEl = document.getElementById('baki');
       var btnAktif = document.getElementById('btn-aktif-bunyi');
+      var btnDapatkan = document.getElementById('btn-dapatkan');
+      var kontenGiliran = document.getElementById('konten-giliran');
       var statusBunyi = document.getElementById('status-bunyi');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
       var lastStatus = ${JSON.stringify(opts.status)};
@@ -207,14 +214,26 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
         intervalId = setInterval(kemaskini, 5000);
       }
 
-      // Cuba aktifkan automatik serta-merta (senyap, tanpa papar mesej) —
-      // berjaya pada kebanyakan Android/Chrome sebab muka surat ni dibuka
-      // hasil tap pengguna pada langkah sebelum ini. Butang "Sahkan No
-      // Giliran" tetap ada untuk pesakit tekan (tindakan semula jadi lepas
-      // daftar), dan tap itu sekali gus pastikan bunyi aktif walaupun pada
-      // pelayar yang sekat bunyi automatik (cth. Safari iPhone).
-      aktifkanBunyi(false);
-      btnAktif.addEventListener('click', function () { aktifkanBunyi(true); });
+      if (gated) {
+        // Pautan status dibuka semula (bukan terus lepas isi borang) — nombor
+        // & status disembunyikan dahulu; pesakit kena tekan "Sila Dapatkan No
+        // Giliran" dulu baru nombor keluar & bunyi diaktifkan sekali gus.
+        btnDapatkan.addEventListener('click', function () {
+          btnDapatkan.style.display = 'none';
+          kontenGiliran.style.display = '';
+          btnAktif.style.display = 'none';
+          aktifkanBunyi(true);
+        });
+      } else {
+        // Cuba aktifkan automatik serta-merta (senyap, tanpa papar mesej) —
+        // berjaya pada kebanyakan Android/Chrome sebab muka surat ni dibuka
+        // hasil tap pengguna pada langkah sebelum ini. Butang "Sahkan No
+        // Giliran" tetap ada untuk pesakit tekan (tindakan semula jadi lepas
+        // daftar), dan tap itu sekali gus pastikan bunyi aktif walaupun pada
+        // pelayar yang sekat bunyi automatik (cth. Safari iPhone).
+        aktifkanBunyi(false);
+        btnAktif.addEventListener('click', function () { aktifkanBunyi(true); });
+      }
     })();
     </script>
   `;
@@ -286,7 +305,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true })}
   `;
   return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });
