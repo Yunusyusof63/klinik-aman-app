@@ -37,9 +37,20 @@ async function scanIc(sisi, inputId, statusId) {
 
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const tiada = c.req.query('tiada') === '1';
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="muted">${escapeHtml(tetapan.alamat)}</p>
+    <div class="card">
+      <h2>Dah Daftar Hari Ini?</h2>
+      <p class="muted">Masukkan no. telefon yang digunakan semasa daftar tadi — tak perlu isi borang semula.</p>
+      ${tiada ? '<p style="color:#c00000;font-weight:600;">Tiada pendaftaran dijumpai untuk no. telefon tersebut hari ini. Sila daftar baru di bawah.</p>' : ''}
+      <form method="post" action="/giliran/semak">
+        <label>No. Telefon</label>
+        <input name="no_telefon" type="tel" required />
+        <button type="submit">Semak No Giliran Saya</button>
+      </form>
+    </div>
     <div class="card">
       <h2>Pendaftaran Pantas — Scan IC</h2>
       <p class="muted">Snap gambar MyKad (depan) untuk auto isi nama, no. K/P &amp; alamat. Boleh skip dan isi manual.</p>
@@ -238,6 +249,22 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
     </script>
   `;
 }
+
+giliranRoute.post('/giliran/semak', async (c) => {
+  const form = await c.req.formData();
+  const no_telefon = String(form.get('no_telefon') || '').trim();
+  const db = sql(c.env);
+  const rows = await db`
+    SELECT id FROM pesakit_giliran
+    WHERE no_telefon = ${no_telefon}
+      AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    ORDER BY dicipta_pada DESC LIMIT 1
+  `;
+  if (rows.length === 0) {
+    return c.redirect('/giliran?tiada=1');
+  }
+  return c.redirect(`/giliran/status/${rows[0].id}`);
+});
 
 giliranRoute.post('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
