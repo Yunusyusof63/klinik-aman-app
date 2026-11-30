@@ -16,7 +16,8 @@ function arrayBufferToBase64(buf: ArrayBuffer): string {
   return btoa(binary);
 }
 
-function extractJson(text: string): any {
+function extractJson(text: unknown): any {
+  if (typeof text !== 'string') return null;
   const match = text.match(/\{[\s\S]*\}/);
   if (!match) return null;
   try {
@@ -54,7 +55,8 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
     max_tokens: 512,
   });
 
-  const responseText: string = result?.response || '';
+  const rawResponse: unknown = result?.response;
+  const responseText: string = typeof rawResponse === 'string' ? rawResponse : '';
   const parsed = extractJson(responseText);
 
   const out: Partial<IcData> & { _debug?: string } = {};
@@ -65,7 +67,17 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
   }
   // Sementara: sertakan respons mentah model untuk diagnosis jika tiada medan berjaya diisi.
   if (!out.nama && !out.no_kp && !out.alamat) {
-    out._debug = responseText.slice(0, 500);
+    let debugSource: string;
+    if (typeof rawResponse === 'string') {
+      debugSource = rawResponse;
+    } else {
+      try {
+        debugSource = JSON.stringify(result);
+      } catch {
+        debugSource = String(result);
+      }
+    }
+    out._debug = debugSource.slice(0, 500);
   }
   return out;
 }
