@@ -99,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -306,6 +306,74 @@ adminRoute.post('/admin/staff/:id/reset', async (c) => {
   return c.redirect('/admin/staff');
 });
 
+adminRoute.get('/admin/doktor', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const senaraiDoktor = await db`SELECT id, nama, no_pendaftaran, aktif FROM doktor ORDER BY dicipta_pada DESC`;
+
+  const senarai = senaraiDoktor.map((r: any) => `
+    <div class="row">
+      <span>${escapeHtml(r.nama)}${r.no_pendaftaran ? ' &middot; ' + escapeHtml(r.no_pendaftaran) : ''} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}</span>
+      <span>
+        <form method="post" action="/admin/doktor/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
+          <button type="submit">${r.aktif ? 'Nyahaktifkan' : 'Aktifkan'}</button>
+        </form>
+        <form method="post" action="/admin/doktor/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama)}?');">
+          <button type="submit">Padam</button>
+        </form>
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada doktor didaftarkan lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Tambah Doktor</h2>
+      <form method="post" action="/admin/doktor">
+        <label>Nama Doktor</label>
+        <input name="nama" required />
+        <label>No. Pendaftaran (pilihan)</label>
+        <input name="no_pendaftaran" />
+        <button type="submit">Tambah Doktor</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Senarai Doktor</h2>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Doktor', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/doktor', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const nama = String(form.get('nama') || '').trim();
+  const no_pendaftaran = String(form.get('no_pendaftaran') || '').trim();
+  if (!nama) return c.redirect('/admin/doktor');
+  await db`INSERT INTO doktor (nama, no_pendaftaran) VALUES (${nama}, ${no_pendaftaran})`;
+  return c.redirect('/admin/doktor');
+});
+
+adminRoute.post('/admin/doktor/:id/nyahaktif', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE doktor SET aktif = false WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/doktor');
+});
+
+adminRoute.post('/admin/doktor/:id/aktifkan', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE doktor SET aktif = true WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/doktor');
+});
+
+adminRoute.post('/admin/doktor/:id/padam', async (c) => {
+  const db = sql(c.env);
+  await db`DELETE FROM doktor WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/doktor');
+});
+
 adminRoute.get('/admin/bayaran/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
@@ -364,6 +432,14 @@ adminRoute.get('/admin/mc/:id', async (c) => {
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const senaraiDoktor = await db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`;
+  const pilihanDoktor = senaraiDoktor.length
+    ? `<label>Doktor</label>
+       <select name="doktor_id">
+         ${senaraiDoktor.map((d: any) => `<option value="${d.id}">${escapeHtml(d.nama)}</option>`).join('')}
+         <option value="">${escapeHtml(tetapan.nama_doktor)} (lalai — tetapan klinik)</option>
+       </select>`
+    : '';
   const body = `
     <h1>Jana Sijil Cuti Sakit</h1>
     <div class="card">
@@ -376,12 +452,13 @@ adminRoute.get('/admin/mc/:id', async (c) => {
         <input name="tarikh_mula" type="date" value="${hariIni}" required />
         <label>Bilangan Hari</label>
         <input name="bilangan_hari" type="number" min="1" value="1" required />
+        ${pilihanDoktor}
         <label>Catatan (pilihan)</label>
         <textarea name="catatan" rows="2"></textarea>
         <button type="submit">Jana Sijil (PDF)</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">Kembali</a> &middot; <a href="/admin/doktor">Urus Senarai Doktor</a></p>
   `;
   return c.html(page({ title: 'Sijil Cuti Sakit', appName: tetapan.nama_klinik, body }));
 });
@@ -396,13 +473,24 @@ adminRoute.post('/admin/mc/:id', async (c) => {
   const tarikhMula = String(form.get('tarikh_mula') || '');
   const bilanganHari = parseInt(String(form.get('bilangan_hari') || '1'), 10);
   const catatan = String(form.get('catatan') || '');
+  const doktorIdRaw = String(form.get('doktor_id') || '').trim();
+
+  let namaDoktor = tetapan.nama_doktor;
+  let doktorId: number | null = null;
+  if (doktorIdRaw) {
+    const dRows = await db`SELECT id, nama FROM doktor WHERE id = ${doktorIdRaw} AND aktif = true`;
+    if (dRows.length > 0) {
+      namaDoktor = (dRows[0] as any).nama;
+      doktorId = (dRows[0] as any).id;
+    }
+  }
 
   const mulaDate = new Date(tarikhMula + 'T00:00:00');
   const akhirDate = new Date(mulaDate);
   akhirDate.setDate(akhirDate.getDate() + bilanganHari - 1);
   const fmt = (d: Date) => new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(d);
 
-  await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${tetapan.nama_doktor})`;
+  await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${namaDoktor}, ${doktorId})`;
 
   const pdfBytes = await buatSijilMcPdf({
     tetapan,
@@ -412,7 +500,7 @@ adminRoute.post('/admin/mc/:id', async (c) => {
     tarikhAkhir: fmt(akhirDate),
     bilanganHari,
     catatan,
-    namaDoktor: tetapan.nama_doktor,
+    namaDoktor,
     tarikhCetak: fmt(new Date()),
   });
   return new Response(pdfBytes, {
