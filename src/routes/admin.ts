@@ -99,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a> &middot; <a href="/admin/rekod">Rekod Perubatan</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -107,6 +107,7 @@ adminRoute.get('/admin', async (c) => {
         <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
         <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
         <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
+        <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">Rekod Perubatan</a>
       ` : ''}
     </div>
     <div class="card">
@@ -182,13 +183,25 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
     return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Pelanggan tidak dijumpai.</p>' }));
   }
   const p = rows[0] as any;
-  const lawatan = await db`SELECT id, no_giliran, status, dicipta_pada FROM pesakit_giliran WHERE profil_id = ${id} ORDER BY dicipta_pada DESC`;
+  const lawatan = await db`
+    SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
+    FROM pesakit_giliran g
+    LEFT JOIN rekod_perubatan r ON r.giliran_id = g.id
+    WHERE g.profil_id = ${id}
+    ORDER BY g.dicipta_pada DESC
+  `;
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
 
   const senaraiLawatan = lawatan.map((r: any) => `
     <div class="row">
-      <span>#${r.no_giliran} — ${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')}</span>
-      <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
+      <span>
+        #${r.no_giliran} — ${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')}
+        ${r.diagnosis ? `<br/><span class="muted">Diagnosis: ${escapeHtml(r.diagnosis)}</span>` : ''}
+      </span>
+      <span>
+        <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
+        <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? 'Lihat/Edit Rekod' : 'Tambah Rekod'}</a>
+      </span>
     </div>
   `).join('') || '<p class="muted">Tiada rekod lawatan lagi.</p>';
 
@@ -532,6 +545,101 @@ adminRoute.post('/admin/supplier/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM supplier WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/supplier');
+});
+
+adminRoute.get('/admin/rekod', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const q = (c.req.query('q') || '').trim();
+  const senaraiRekod = q
+    ? await db`
+        SELECT r.giliran_id, r.diagnosis, r.rawatan, r.dikemaskini_pada, g.no_giliran, g.nama, g.dicipta_pada
+        FROM rekod_perubatan r
+        JOIN pesakit_giliran g ON g.id = r.giliran_id
+        WHERE g.nama ILIKE ${'%' + q + '%'}
+        ORDER BY r.dikemaskini_pada DESC
+        LIMIT 100
+      `
+    : await db`
+        SELECT r.giliran_id, r.diagnosis, r.rawatan, r.dikemaskini_pada, g.no_giliran, g.nama, g.dicipta_pada
+        FROM rekod_perubatan r
+        JOIN pesakit_giliran g ON g.id = r.giliran_id
+        ORDER BY r.dikemaskini_pada DESC
+        LIMIT 100
+      `;
+
+  const senarai = senaraiRekod.map((r: any) => `
+    <div class="row">
+      <span>
+        <a href="/admin/rekod/${r.giliran_id}"><b>${escapeHtml(r.nama)}</b></a> — #${r.no_giliran} (${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')})
+        ${r.diagnosis ? `<br/><span class="muted">Diagnosis: ${escapeHtml(r.diagnosis)}</span>` : ''}
+        ${r.rawatan ? `<br/><span class="muted">Rawatan: ${escapeHtml(r.rawatan)}</span>` : ''}
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada rekod perubatan lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Rekod Perubatan</h2>
+      <p class="muted">Untuk menambah rekod bagi lawatan hari ini, gunakan butang "Rekod Perubatan" di kad "Sedang Dilayan" atau di Senarai Pelanggan.</p>
+      <form method="get" action="/admin/rekod" style="margin-bottom:12px;">
+        <input name="q" placeholder="Cari nama pesakit..." value="${escapeHtml(q)}" />
+        <button type="submit">Cari</button>
+      </form>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Rekod Perubatan', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.get('/admin/rekod/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const giliranRows = await db`SELECT id, no_giliran, nama, no_kp, dicipta_pada FROM pesakit_giliran WHERE id = ${id}`;
+  if (giliranRows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Rekod lawatan tidak dijumpai.</p>' }));
+  }
+  const g = giliranRows[0] as any;
+  const rekodRows = await db`SELECT diagnosis, rawatan, catatan FROM rekod_perubatan WHERE giliran_id = ${id}`;
+  const rekod = (rekodRows[0] as any) || { diagnosis: '', rawatan: '', catatan: '' };
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali ke Admin</a></p>
+    <div class="card">
+      <h2>Rekod Perubatan</h2>
+      <p class="muted">Pesakit: <b>${escapeHtml(g.nama)}</b>${g.no_kp ? ' &middot; ' + escapeHtml(g.no_kp) : ''}</p>
+      <p class="muted">Lawatan: #${g.no_giliran} — ${new Date(g.dicipta_pada).toLocaleDateString('ms-MY')}</p>
+      <form method="post" action="/admin/rekod/${id}">
+        <label>Diagnosis</label>
+        <textarea name="diagnosis" rows="2">${escapeHtml(rekod.diagnosis || '')}</textarea>
+        <label>Rawatan</label>
+        <textarea name="rawatan" rows="2">${escapeHtml(rekod.rawatan || '')}</textarea>
+        <label>Catatan (pilihan)</label>
+        <textarea name="catatan" rows="2">${escapeHtml(rekod.catatan || '')}</textarea>
+        <button type="submit">Simpan Rekod</button>
+      </form>
+    </div>
+  `;
+  return c.html(page({ title: 'Rekod Perubatan', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/rekod/:id', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const form = await c.req.formData();
+  const diagnosis = String(form.get('diagnosis') || '').trim();
+  const rawatan = String(form.get('rawatan') || '').trim();
+  const catatan = String(form.get('catatan') || '').trim();
+  await db`
+    INSERT INTO rekod_perubatan (giliran_id, diagnosis, rawatan, catatan)
+    VALUES (${id}, ${diagnosis}, ${rawatan}, ${catatan})
+    ON CONFLICT (giliran_id) DO UPDATE SET diagnosis = EXCLUDED.diagnosis, rawatan = EXCLUDED.rawatan, catatan = EXCLUDED.catatan, dikemaskini_pada = now()
+  `;
+  return c.redirect(`/admin/rekod/${id}`);
 });
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {
