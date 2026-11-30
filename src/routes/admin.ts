@@ -77,7 +77,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -107,6 +107,85 @@ adminRoute.post('/admin/selesai/:id', async (c) => {
   const id = c.req.param('id');
   await db`UPDATE pesakit_giliran SET status = 'selesai', selesai_pada = now() WHERE id = ${id}`;
   return c.redirect('/admin');
+});
+
+adminRoute.get('/admin/pelanggan', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const q = (c.req.query('q') || '').trim();
+  const pelanggan = q
+    ? await db`
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada,
+               (SELECT COUNT(*) FROM pesakit_giliran g WHERE g.profil_id = p.id) AS jumlah_lawatan
+        FROM pesakit_profil p
+        WHERE p.nama ILIKE ${'%' + q + '%'} OR p.no_telefon ILIKE ${'%' + q + '%'} OR p.no_kp ILIKE ${'%' + q + '%'}
+        ORDER BY p.dicipta_pada DESC
+      `
+    : await db`
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada,
+               (SELECT COUNT(*) FROM pesakit_giliran g WHERE g.profil_id = p.id) AS jumlah_lawatan
+        FROM pesakit_profil p
+        ORDER BY p.dicipta_pada DESC
+      `;
+
+  const senarai = pelanggan.map((r: any) => `
+    <div class="row">
+      <span>
+        <a href="/admin/pelanggan/${r.id}"><b>${escapeHtml(r.nama)}</b></a><br/>
+        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} lawatan</span>
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada pelanggan dijumpai.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Senarai Pelanggan</h2>
+      <form method="get" action="/admin/pelanggan" style="margin-bottom:10px;">
+        <input name="q" placeholder="Cari nama / no. telefon / no. K/P" value="${escapeHtml(q)}" />
+      </form>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Senarai Pelanggan', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.get('/admin/pelanggan/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const rows = await db`SELECT id, nama, no_kp, no_telefon, alamat, dicipta_pada FROM pesakit_profil WHERE id = ${id}`;
+  if (rows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Pelanggan tidak dijumpai.</p>' }));
+  }
+  const p = rows[0] as any;
+  const lawatan = await db`SELECT id, no_giliran, status, dicipta_pada FROM pesakit_giliran WHERE profil_id = ${id} ORDER BY dicipta_pada DESC`;
+  const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+
+  const senaraiLawatan = lawatan.map((r: any) => `
+    <div class="row">
+      <span>#${r.no_giliran} — ${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')}</span>
+      <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
+    </div>
+  `).join('') || '<p class="muted">Tiada rekod lawatan lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin/pelanggan">Kembali ke Senarai Pelanggan</a></p>
+    <div class="card">
+      <h2>${escapeHtml(p.nama)}</h2>
+      <p class="muted">No. K/P: ${escapeHtml(p.no_kp || '-')}</p>
+      <p class="muted">No. Telefon: ${escapeHtml(p.no_telefon)}</p>
+      <p class="muted">Alamat: ${escapeHtml(p.alamat || '-')}</p>
+      <p class="muted">Daftar sejak: ${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
+    </div>
+    <div class="card">
+      <h2>Sejarah Lawatan (${lawatan.length})</h2>
+      ${senaraiLawatan}
+    </div>
+  `;
+  return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, body }));
 });
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {

@@ -260,7 +260,7 @@ async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: numb
     RETURNING seterusnya
   `;
   const noGiliran = kaunterRows[0].seterusnya as number;
-  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${profil.nama}, ${profil.no_telefon}, ${profil.no_kp}, ${profil.alamat}) RETURNING id`;
+  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat, profil_id) VALUES (${noGiliran}, ${profil.nama}, ${profil.no_telefon}, ${profil.no_kp}, ${profil.alamat}, ${profil.id}) RETURNING id`;
   const id = inserted[0].id as number;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
