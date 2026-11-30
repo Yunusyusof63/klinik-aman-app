@@ -79,7 +79,7 @@ adminRoute.post('/admin/login', async (c) => {
     const body = `
       <h1>Log Masuk Admin</h1>
       <div class="card">
-        <p style="color:#b02a37;">Nama / kata laluan salah. Sila cuba lagi.</p>
+        <p style="color:var(--danger);">Nama / kata laluan salah. Sila cuba lagi.</p>
         <form method="post" action="/admin/login">
           <label>Nama Staff (kosongkan jika admin utama)</label>
           <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
@@ -311,8 +311,8 @@ adminRoute.get('/admin/staff', async (c) => {
     <p class="top-link"><a href="/admin">Kembali</a></p>
     <div class="card">
       <h2>Tambah Akaun Staff</h2>
-      ${tambah ? '<p style="color:#0f5132;">Akaun staff berjaya ditambah.</p>' : ''}
-      ${ralat === 'wujud' ? '<p style="color:#c00000;">Nama staff tu dah wujud. Guna nama lain.</p>' : ''}
+      ${tambah ? '<p style="color:var(--brand);">Akaun staff berjaya ditambah.</p>' : ''}
+      ${ralat === 'wujud' ? '<p style="color:var(--danger);">Nama staff tu dah wujud. Guna nama lain.</p>' : ''}
       <form method="post" action="/admin/staff">
         <label>Nama Staff</label>
         <input name="nama" autocomplete="off" required />
@@ -437,7 +437,7 @@ adminRoute.get('/admin/akaun', async (c) => {
       </form>
       <div class="row"><span>Jumlah Pendapatan</span><span>${fmtRm(jumlahPendapatan)}</span></div>
       <div class="row"><span>Jumlah Perbelanjaan</span><span>${fmtRm(jumlahPerbelanjaan)}</span></div>
-      <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? 'Untung Bersih' : 'Rugi Bersih'}</b></span><span style="color:${untungRugi >= 0 ? '#0f5132' : '#c00000'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
+      <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? 'Untung Bersih' : 'Rugi Bersih'}</b></span><span style="color:${untungRugi >= 0 ? 'var(--brand)' : 'var(--danger)'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
     </div>
     <div class="card">
       <h2>Tambah Perbelanjaan</h2>
@@ -815,7 +815,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
   let items: any[] = [];
   try { items = JSON.parse(r.items_json); } catch (e) { items = []; }
 
-  const gambarHtml = r.gambar_resit ? `<img src="${escapeHtml(r.gambar_resit)}" alt="Resit" style="max-width:100%;border-radius:8px;border:1px solid #eee;margin-bottom:10px;" />` : '';
+  const gambarHtml = r.gambar_resit ? `<img src="${escapeHtml(r.gambar_resit)}" alt="Resit" style="max-width:100%;border-radius:8px;border:1px solid var(--line);margin-bottom:10px;" />` : '';
 
   if (r.status !== 'menunggu') {
     const senaraiBaca = items.map((it: any) => `<li>${escapeHtml(it.nama)} &middot; ${it.kuantiti} ${escapeHtml(it.unit)}${it.harga_rm != null ? ` &middot; RM ${Number(it.harga_rm).toFixed(2)}` : ''}</li>`).join('');
@@ -978,7 +978,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="top-link"><a href="/admin">Kembali</a></p>
-    ${ralat && mesejRalat[ralat] ? `<p style="color:#c00000;">${mesejRalat[ralat]}</p>` : ''}
+    ${ralat && mesejRalat[ralat] ? `<p style="color:var(--danger);">${mesejRalat[ralat]}</p>` : ''}
     <div class="card">
       <h2>Kehadiran Staff</h2>
       <p class="muted">${lokasiDitetapkan ? `Kehadiran disahkan guna GPS — staff mesti berada dalam ${tetapan.radius_meter}m dari klinik.` : 'Lokasi klinik belum ditetapkan — pergi Tetapan Klinik untuk aktifkan semakan GPS. Buat masa ini, lokasi GPS tetap direkod tapi tidak disekat.'}</p>
@@ -1228,7 +1228,7 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
     <div class="card" style="text-align:center;">
       <p><b>${escapeHtml(r.nama)}</b></p>
       <p class="muted">No. Resit: ${escapeHtml(noResit)}</p>
-      <p style="font-size:1.3rem;font-weight:700;color:#0f5132;">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
+      <p style="font-size:1.3rem;font-weight:700;color:var(--brand);">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
       <div class="actions">
         <a class="btn" href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">📲 Hantar Resit ke WhatsApp Pelanggan</a>
         <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">Lihat / Muat Turun Resit (PDF)</a>
@@ -1364,13 +1364,13 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
         <label>URL Logo (pilihan)</label>
         <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
-        <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.</p>
-        ${tetapan.qr_bayaran_url ? `<img src="${escapeHtml(tetapan.qr_bayaran_url)}" alt="QR Bayaran" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid #eee;border-radius:8px;" />` : ''}
+        ${tetapan.qr_bayaran_url ? `<img src="${escapeHtml(tetapan.qr_bayaran_url)}" alt="QR Bayaran" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
         <label>${tetapan.qr_bayaran_url ? 'Tukar Gambar QR' : 'Muat Naik Gambar QR'} (pilihan)</label>
         <input name="qr_bayaran" type="file" accept="image/*" />
         ${tetapan.qr_bayaran_url ? '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> Padam QR sedia ada</label>' : ''}
-        <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).</p>
         <label>Latitud</label>
         <input name="lokasi_lat" id="lokasi_lat" type="text" inputmode="decimal" value="${tetapan.lokasi_lat ?? ''}" placeholder="cth. 3.1390" />

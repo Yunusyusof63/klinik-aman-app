@@ -33,9 +33,9 @@ paparanRoute.get('/paparan', async (c) => {
       <div class="queue-number" id="no-semasa" style="font-size:6rem;">${nomborAwal ?? '-'}</div>
       <p class="muted"><span id="jumlah-menunggu">${menungguAwal}</span> orang lagi dalam senarai menunggu</p>
     </div>
-    <div id="overlay-bunyi" style="position:fixed;inset:0;background:rgba(15,81,50,.95);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:50;">
+    <div id="overlay-bunyi" style="position:fixed;inset:0;background:rgba(6,61,46,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:50;">
       <p style="font-size:1.1rem;max-width:360px;">Tekan butang di bawah untuk aktifkan bunyi &amp; suara panggilan nombor.</p>
-      <button id="btn-aktif" style="margin-top:16px;background:#fff;color:#0f5132;border:none;padding:14px 28px;border-radius:10px;font-size:1.1rem;font-weight:700;">Aktifkan Bunyi</button>
+      <button id="btn-aktif" style="margin-top:16px;background:#AD7F1C;color:#fff;border:none;padding:14px 28px;border-radius:10px;font-size:1.1rem;font-weight:700;">Aktifkan Bunyi</button>
     </div>
     <script>
     (function () {

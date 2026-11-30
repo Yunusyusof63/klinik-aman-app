@@ -150,25 +150,25 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
   const adaQr = !!opts.qrBayaranUrl;
   return `
     <div class="card" style="text-align:center;">
-      ${gated ? `<button id="btn-dapatkan" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>` : ''}
+      ${gated ? `<button id="btn-dapatkan" style="width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>` : ''}
       <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
         <p class="muted">Nombor giliran anda</p>
         <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
         <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
         <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-        <button id="btn-aktif-bunyi" style="margin-top:16px;width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;">
+        <button id="btn-aktif-bunyi" style="margin-top:16px;width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;">
           <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
           <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
         </button>
       </div>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
-      <p id="amaran-awal" style="margin-top:8px;display:none;color:#8a6500;font-weight:700;"></p>
+      <p id="amaran-awal" style="margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
     </div>
     ${adaQr ? `
     <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
       <h2 style="margin-top:0;">Bayaran</h2>
       <p class="muted" id="jumlah-bayaran-wrap" style="display:none;">Jumlah perlu dibayar: <b id="jumlah-bayaran"></b></p>
-      <button type="button" id="btn-bank" style="width:100%;background:#0f5132;color:#fff;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:700;">🏦 Bayar Guna Bank (Papar QR)</button>
+      <button type="button" id="btn-bank" style="width:100%;background:var(--brand);color:#fff;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:700;">🏦 Bayar Guna Bank (Papar QR)</button>
       <div id="wrap-qr" style="display:none;margin-top:14px;">
         <img src="${escapeHtml(opts.qrBayaranUrl || '')}" alt="QR Bayaran Bank" style="max-width:260px;width:100%;border:1px solid #eee;border-radius:12px;" />
         <p class="muted" style="margin-top:8px;">Buka aplikasi bank anda &rarr; Scan QR &rarr; Masukkan jumlah bayaran.</p>
@@ -326,7 +326,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
           window.speechSynthesis.speak(ujian);
         } catch (e) {}
         if (papar) {
-          statusBunyi.innerHTML = '<span class="notis-kelip">⚠️ AMARAN: JANGAN TUTUP SKRIN INI ⚠️</span><br/><span style="color:#c00000;font-weight:700;">Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.</span>';
+          statusBunyi.innerHTML = '<span class="notis-kelip">⚠️ AMARAN: JANGAN TUTUP SKRIN INI ⚠️</span><br/><span style="color:var(--danger);font-weight:700;">Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.</span>';
           btnAktif.disabled = true;
           btnAktif.style.opacity = '0.6';
         }
@@ -455,7 +455,7 @@ giliranRoute.get('/p/:token', async (c) => {
             <option value="45">&asymp;45 minit lagi</option>
             <option value="60">&asymp;1 jam lagi</option>
           </select>
-          <button type="submit" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
+          <button type="submit" style="width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
         </form>
       </div>
     `;

@@ -24,10 +24,10 @@ app.get('/', async (c) => {
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="muted">${escapeHtml(tetapan.alamat)}</p>
-    <div class="card">
-      <a class="btn" href="/giliran">Ambil Nombor Giliran</a><br/>
-      <a class="btn btn-secondary" href="/paparan" style="margin-top:8px;">Paparan Giliran (Skrin TV)</a><br/>
-      <a class="btn btn-secondary" href="/admin/login" style="margin-top:8px;">Admin</a>
+    <div class="card card-gold" style="display:flex;flex-direction:column;gap:10px;">
+      <a class="btn" href="/giliran" style="margin:0;">Ambil Nombor Giliran</a>
+      <a class="btn btn-secondary" href="/paparan" style="margin:0;">Paparan Giliran (Skrin TV)</a>
+      <a class="btn btn-secondary" href="/admin/login" style="margin:0;">Admin</a>
     </div>
   `;
   return c.html(page({ title: 'Utama', appName: tetapan.nama_klinik, body }));

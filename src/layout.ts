@@ -14,43 +14,68 @@ export function escapeHtml(value: unknown): string {
 export function baseStyles(): string {
   return `
   <style>
+    :root {
+      --ink:#13241F; --muted:#5C6B65; --bg:#F6F8F7; --surface:#fff; --line:#E2E8E5;
+      --brand:#0B6B4F; --brand-dark:#063D2E; --brand-pale:#E6F3EE;
+      --gold:#AD7F1C; --gold-pale:#FAF1DC;
+      --teal:#0B5566; --teal-pale:#DEEEF2;
+      --danger:#B3261E; --danger-pale:#FBEAE9;
+    }
     * { box-sizing: border-box; }
-    body { font-family: -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background:#f4f7f6; margin:0; color:#1a2e2a; }
-    .wrap { max-width:480px; margin:0 auto; padding:20px 16px 60px; }
-    h1 { font-size:1.4rem; margin:0 0 4px; color:#0f5132; }
-    h2 { font-size:1.1rem; margin:18px 0 8px; color:#0f5132; }
-    .card { background:#fff; border-radius:14px; padding:18px; margin-bottom:14px; box-shadow:0 2px 10px rgba(15,81,50,.09); border-top:3px solid #0f5132; }
+    body { font-family:'Plus Jakarta Sans', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background:var(--bg); margin:0; color:var(--ink); -webkit-font-smoothing:antialiased; }
+    .ribbon { background:var(--brand-dark); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:9px; }
+    .ribbon-mark { flex:none; width:22px; height:22px; }
+    .ribbon-nama { font-size:.95rem; font-weight:700; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .wrap { max-width:480px; margin:0 auto; padding:22px 16px 60px; }
+    h1 { font-size:1.45rem; font-weight:700; margin:0 0 4px; color:var(--brand-dark); letter-spacing:-.01em; }
+    h2 { font-size:1.05rem; font-weight:700; margin:20px 0 10px; color:var(--brand); }
+    .card { background:var(--surface); border-radius:16px; padding:18px; margin-bottom:14px; box-shadow:0 2px 14px rgba(11,107,79,.08); border:1px solid var(--line); border-top:3px solid var(--brand); }
+    .card-gold { border-top-color:var(--gold); }
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
     .actions form, .actions .btn, .actions button { margin:0; }
-    label { display:block; font-size:.9rem; margin:10px 0 4px; color:#334; }
-    input, select, textarea { width:100%; padding:10px; border:1px solid #cfd8d5; border-radius:8px; font-size:1rem; }
-    button, .btn { display:inline-block; background:#0f5132; color:#fff; border:none; padding:10px 18px; border-radius:8px; font-size:.95rem; margin-top:12px; cursor:pointer; text-decoration:none; text-align:center; }
-    button:disabled { background:#9ab; }
-    .btn-secondary { background:#6c757d; }
-    .btn-danger { background:#b02a37; }
-    .muted { color:#667; font-size:.85rem; }
-    .queue-number { font-size:4rem; font-weight:700; color:#0f5132; text-align:center; margin:10px 0; }
-    .row { display:flex; justify-content:space-between; align-items:center; padding:10px 0; border-bottom:1px solid #eee; }
+    label { display:block; font-size:.88rem; font-weight:500; margin:10px 0 5px; color:var(--muted); }
+    input, select, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font-size:1rem; font-family:inherit; color:var(--ink); background:#fff; }
+    input:focus, select:focus, textarea:focus { outline:2px solid var(--brand); outline-offset:1px; border-color:var(--brand); }
+    button, .btn { display:inline-block; background:var(--brand); color:#fff; border:none; padding:11px 20px; border-radius:10px; font-size:.95rem; font-weight:600; font-family:inherit; margin-top:12px; cursor:pointer; text-decoration:none; text-align:center; transition:background-color .15s ease; }
+    button:hover, .btn:hover { background:var(--brand-dark); }
+    button:disabled { background:#aebdb6; cursor:default; }
+    .btn-secondary { background:#fff; color:var(--brand); border:1.5px solid var(--brand); }
+    .btn-secondary:hover { background:var(--brand-pale); }
+    .btn-danger { background:#fff; color:var(--danger); border:1.5px solid var(--danger); }
+    .btn-danger:hover { background:var(--danger-pale); }
+    .muted { color:var(--muted); font-size:.85rem; }
+    .queue-number { font-size:4rem; font-weight:800; color:var(--brand); text-align:center; margin:10px 0; letter-spacing:-.02em; line-height:1; }
+    .row { display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); gap:10px; }
+    .row:last-child { border-bottom:none; }
     table { width:100%; border-collapse:collapse; font-size:.9rem; }
-    th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #eee; }
-    a { color:#0f5132; }
+    th, td { text-align:left; padding:9px 6px; border-bottom:1px solid var(--line); }
+    a { color:var(--brand); }
     .top-link { font-size:.85rem; }
-    .nav-bar { display:block; background:#0f5132; margin:0 -16px 14px; }
-    .nav-bar summary { list-style:none; cursor:pointer; user-select:none; color:#fff; font-size:1.05rem; font-weight:600; padding:12px 16px; display:flex; align-items:center; gap:8px; }
+    .nav-bar { display:block; background:var(--brand-dark); margin:0 -16px 16px; }
+    .nav-bar summary { list-style:none; cursor:pointer; user-select:none; color:#fff; font-size:1.02rem; font-weight:600; padding:13px 16px; display:flex; align-items:center; gap:9px; }
     .nav-bar summary::-webkit-details-marker, .nav-bar summary::marker { display:none; content:''; }
-    .nav-bar[open] summary { background:#0c4027; }
-    .nav-menu-list { background:#fff; }
-    .nav-menu-list a { display:block; padding:13px 16px; color:#0f5132; text-decoration:none; font-size:1rem; border-bottom:1px solid #eef2f0; }
+    .nav-bar[open] summary { background:#042A20; }
+    .nav-menu-list { background:#fff; border-top:1px solid rgba(255,255,255,.12); }
+    .nav-menu-list a { display:block; padding:14px 16px; color:var(--ink); text-decoration:none; font-size:.98rem; font-weight:500; border-bottom:1px solid var(--line); }
     .nav-menu-list a:last-child { border-bottom:none; }
-    .nav-menu-list a:active { background:#f4f7f6; }
-    .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:50%; background:#0f5132; color:#fff; display:flex; align-items:center; justify-content:center; font-size:1.9rem; line-height:1; box-shadow:0 4px 14px rgba(0,0,0,.28); text-decoration:none; z-index:50; }
-    .badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:.78rem; font-weight:600; }
-    .badge-menunggu { background:#fff3cd; color:#856404; }
-    .badge-dipanggil { background:#cfe2ff; color:#084298; }
-    .badge-selesai { background:#d1e7dd; color:#0f5132; }
+    .nav-menu-list a:active { background:var(--bg); }
+    .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:50%; background:var(--brand-dark); color:var(--gold); display:flex; align-items:center; justify-content:center; font-size:1.9rem; font-weight:700; line-height:1; box-shadow:0 6px 18px rgba(6,61,46,.4); text-decoration:none; z-index:50; }
+    .badge { display:inline-block; padding:3px 11px; border-radius:20px; font-size:.76rem; font-weight:700; }
+    .badge-menunggu { background:var(--gold-pale); color:var(--gold); }
+    .badge-dipanggil { background:var(--teal-pale); color:var(--teal); }
+    .badge-selesai { background:var(--brand-pale); color:var(--brand); }
     @keyframes kelip-merah { 0%, 100% { opacity:1; } 50% { opacity:0.25; } }
-    .notis-kelip { animation: kelip-merah 1s infinite; color:#c00000; font-weight:700; }
+    .notis-kelip { animation: kelip-merah 1s infinite; color:var(--danger); font-weight:700; }
   </style>`;
+}
+
+// Tanda geometri ringkas (bukan emoji/clip-art) untuk reben jenama di atas
+// setiap muka surat — satu motif konsisten merentasi seluruh aplikasi.
+function tandaJenama(): string {
+  return `<svg class="ribbon-mark" viewBox="0 0 24 24" fill="none" xmlns="http://www.w3.org/2000/svg" aria-hidden="true">
+    <circle cx="12" cy="12" r="11" stroke="#AD7F1C" stroke-width="1.6"/>
+    <path d="M12 7v10M7 12h10" stroke="#AD7F1C" stroke-width="2" stroke-linecap="round"/>
+  </svg>`;
 }
 
 export function page(opts: { title: string; appName: string; body: string; refresh?: number }): string {
@@ -61,9 +86,13 @@ export function page(opts: { title: string; appName: string; body: string; refre
 <meta name="viewport" content="width=device-width, initial-scale=1" />
 <title>${escapeHtml(opts.title)} — ${escapeHtml(opts.appName)}</title>
 ${opts.refresh ? `<meta http-equiv="refresh" content="${opts.refresh}" />` : ''}
+<link rel="preconnect" href="https://fonts.googleapis.com">
+<link rel="preconnect" href="https://fonts.gstatic.com" crossorigin>
+<link href="https://fonts.googleapis.com/css2?family=Plus+Jakarta+Sans:wght@400;500;600;700;800&display=swap" rel="stylesheet">
 ${baseStyles()}
 </head>
 <body>
+<div class="ribbon">${tandaJenama()}<span class="ribbon-nama">${escapeHtml(opts.appName)}</span></div>
 <div class="wrap">${opts.body}</div>
 </body>
 </html>`;
