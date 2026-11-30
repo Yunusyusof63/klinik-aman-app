@@ -31,6 +31,8 @@ const ikonStat = {
   pesakit: svgIkon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>'),
   wang: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M9.5 15.5c.5 1 1.5 1.5 2.7 1.5 1.8 0 3-1 3-2.3 0-3-6-1.3-6-4.2 0-1.3 1.3-2.3 3-2.3 1.2 0 2.2.5 2.7 1.5M12 6.5v1.2M12 16.3v1.2"/>'),
   selesai: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M8 12.5l2.5 2.5L16 9.5"/>'),
+  ubat: svgIkon('<rect x="3" y="9" width="18" height="6" rx="3"/><line x1="12" y1="9" x2="12" y2="15"/>'),
+  purataMasa: svgIkon('<circle cx="12" cy="13" r="8"/><path d="M12 13V9"/><path d="M9 3h6"/>'),
 };
 
 function sapaanMasa(): string {
@@ -218,9 +220,17 @@ adminRoute.get('/admin', async (c) => {
         <p class="stat-label">Selesai Hari Ini</p>
         <p class="stat-value">${selesaiHariIni[0].n}</p>
       </div>
+      <a class="stat-card" href="/admin/ubat" style="text-decoration:none;color:inherit;display:block;">
+        <div class="stat-icon ${stokRendah.length ? 'stat-icon-red' : 'stat-icon-green'}">${ikonStat.ubat}</div>
+        <p class="stat-label">Stok Ubat Rendah</p>
+        <p class="stat-value">${stokRendah.length}</p>
+      </a>
+      <div class="stat-card">
+        <div class="stat-icon stat-icon-cyan">${ikonStat.purataMasa}</div>
+        <p class="stat-label">Purata Masa Tunggu</p>
+        <p class="stat-value">${purataTunggu > 0 ? purataTunggu + ' min' : '-'}</p>
+      </div>
     </div>
-
-    <div class="info-strip">⏱ Purata masa tunggu hari ini: <b>${purataTunggu > 0 ? purataTunggu + ' minit' : '-'}</b></div>
 
     <div class="dark-card">
       <h2 style="color:#fff;margin-top:0;">Sedang Dilayan (${sedang ? 1 : 0})</h2>
@@ -251,17 +261,6 @@ adminRoute.get('/admin', async (c) => {
     <div class="card">
       <h2>Senarai Menunggu (${menunggu.length})</h2>
       ${senarai}
-    </div>
-
-    <div class="card">
-      <h2 style="margin-top:0;">Stok Ubat Perlu Perhatian</h2>
-      ${stokRendah.length ? stokRendah.map((r: any) => `
-        <div class="row">
-          <span>${escapeHtml(r.nama_ubat)} <span class="muted">(${r.kuantiti} ${escapeHtml(r.unit)})</span></span>
-          <span class="badge badge-dipanggil" style="background:var(--danger-pale);color:var(--danger);">Stok Rendah</span>
-        </div>
-      `).join('') : '<p class="muted">Semua stok mencukupi.</p>'}
-      <p class="muted top-link" style="margin-top:10px;"><a href="/admin/ubat">Urus Stok Ubat &rarr;</a></p>
     </div>
     <a class="fab" href="/giliran" title="Daftar Pelanggan Baru">+</a>
   `;

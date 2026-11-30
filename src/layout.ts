@@ -78,6 +78,9 @@ export function baseStyles(): string {
     .stat-icon-blue { background:#DBEAFE; color:#2563EB; }
     .stat-icon-orange { background:#FFEDD5; color:#EA580C; }
     .stat-icon-pink { background:#FCE7F3; color:#DB2777; }
+    .stat-icon-red { background:#FEE2E2; color:#DC2626; }
+    .stat-icon-green { background:#DCFCE7; color:#16A34A; }
+    .stat-icon-cyan { background:#CFFAFE; color:#0891B2; }
     .stat-label { font-size:.8rem; color:var(--muted); font-weight:500; margin:0 0 3px; }
     .stat-value { font-size:1.45rem; font-weight:800; color:var(--ink); letter-spacing:-.01em; }
     .dark-card { background:var(--brand-dark); color:#fff; border-radius:18px; padding:20px; margin-bottom:14px; border:none; box-shadow:0 10px 26px rgba(6,61,46,.32); }
