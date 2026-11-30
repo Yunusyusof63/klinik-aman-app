@@ -28,8 +28,8 @@ function extractJson(text: unknown): any {
 }
 
 /**
- * sisi: 'depan' extracts nama + no_kp (front of MyKad has photo, name, IC number).
- *       'belakang' extracts alamat (back of MyKad has the address).
+ * sisi: 'depan' extracts nama + no_kp + alamat (MyKad terkini cetak alamat di muka depan sekali).
+ *       'belakang' kekal disokong untuk MyKad versi lama yang cetak alamat di belakang.
  */
 export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string, sisi: 'depan' | 'belakang'): Promise<Partial<IcData>> {
   const base64 = arrayBufferToBase64(imageBuf);
@@ -37,9 +37,9 @@ export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string
 
   const instruksi =
     sisi === 'depan'
-      ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
-{"nama": "<nama penuh seperti pada kad>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang contoh 900101-10-1234>"}
-Jika mana-mana maklumat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan kosong "".`
+      ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Kad ini mungkin turut mencetak alamat di muka depan. Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"nama": "<nama penuh seperti pada kad>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang contoh 900101-10-1234>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
+Jika mana-mana maklumat tidak dapat dibaca dengan jelas atau tidak ada pada kad, biarkan nilai itu sebagai rentetan kosong "".`
       : `Ini ialah gambar bahagian BELAKANG kad pengenalan (MyKad) Malaysia, yang mengandungi alamat. Baca alamat penuh pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
 {"alamat": "<alamat penuh seperti pada kad, gabungkan semua baris alamat dengan koma>"}
 Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan kosong "".`;
