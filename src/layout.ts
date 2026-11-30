@@ -32,7 +32,7 @@ export function baseStyles(): string {
     table { width:100%; border-collapse:collapse; font-size:.9rem; }
     th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #eee; }
     a { color:#0f5132; }
-    .top-link { font-size:1.05rem; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; display:block; background:#0f5132; color:#fff; padding:10px 14px; border-radius:10px; }
+    .top-link { font-size:1.05rem; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; display:block; background:#0f5132; color:#fff; padding:10px 16px; border-radius:0; margin:0 -16px 14px; }
     .top-link a { margin:0 4px; text-decoration:none; background:transparent; color:#fff; padding:0; }
     .badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:.78rem; font-weight:600; }
     .badge-menunggu { background:#fff3cd; color:#856404; }
