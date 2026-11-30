@@ -20,12 +20,22 @@ async function scanIc(sisi, inputId, statusId) {
     fd.append('sisi', sisi);
     const res = await fetch('/giliran/ocr-ic', { method: 'POST', body: fd });
     const data = await res.json();
-    let isi = false;
-    if (data.nama) { document.getElementById('nama').value = data.nama; isi = true; }
-    if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; isi = true; }
-    if (data.alamat) { document.getElementById('alamat').value = data.alamat; isi = true; }
-    if (isi) {
-      status.textContent = 'Imbasan selesai. Sila semak & betulkan jika perlu.';
+    // PENTING: kosongkan dulu field yang berkaitan sebelum isi semula. Kalau
+    // tak dikosongkan, field yang OCR GAGAL kesan akan kekal dengan nilai LAMA
+    // (cth. dari ujian sebelum ini / autofill pelayar) — ini bahaya sebab boleh
+    // jadi no. K/P orang lain terlekat pada pesakit yang salah tanpa disedari.
+    document.getElementById('nama').value = '';
+    document.getElementById('no_kp').value = '';
+    document.getElementById('alamat').value = '';
+    const dikesan = [];
+    const tidakDikesan = [];
+    if (data.nama) { document.getElementById('nama').value = data.nama; dikesan.push('nama'); } else { tidakDikesan.push('nama'); }
+    if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; dikesan.push('no. K/P'); } else { tidakDikesan.push('no. K/P'); }
+    if (data.alamat) { document.getElementById('alamat').value = data.alamat; dikesan.push('alamat'); } else { tidakDikesan.push('alamat'); }
+    if (dikesan.length && !tidakDikesan.length) {
+      status.textContent = 'Imbasan selesai (' + dikesan.join(', ') + '). Sila semak & betulkan jika perlu.';
+    } else if (dikesan.length) {
+      status.textContent = '⚠️ Hanya ' + dikesan.join(', ') + ' dikesan. ' + tidakDikesan.join(', ') + ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.';
     } else {
       status.textContent = 'Tiada maklumat dikesan. Sila isi manual. [' + (data._debug || data.detail || data.error || 'tiada respons') + ']';
     }
@@ -52,13 +62,13 @@ giliranRoute.get('/giliran', async (c) => {
       <h2>Ambil Nombor Giliran</h2>
       <form method="post" action="/giliran">
         <label>Nama Penuh</label>
-        <input id="nama" name="nama" required />
+        <input id="nama" name="nama" autocomplete="off" required />
         <label>No. Kad Pengenalan</label>
-        <input id="no_kp" name="no_kp" />
+        <input id="no_kp" name="no_kp" autocomplete="off" />
         <label>Alamat</label>
-        <textarea id="alamat" name="alamat" rows="2"></textarea>
+        <textarea id="alamat" name="alamat" rows="2" autocomplete="off"></textarea>
         <label>No. Telefon</label>
-        <input name="no_telefon" type="tel" required />
+        <input name="no_telefon" type="tel" autocomplete="off" required />
         <button type="submit">Dapatkan Nombor Giliran</button>
       </form>
       <p class="muted top-link" style="margin-top:14px;"><a href="/paparan">Lihat giliran semasa</a></p>
