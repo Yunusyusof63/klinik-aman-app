@@ -97,23 +97,41 @@ adminRoute.get('/admin', async (c) => {
     </div>
   `).join('') || '<p class="muted">Tiada pesakit menunggu.</p>';
 
+  const sedangBody = sedang ? `
+    <div class="queue-number">${sedang.no_giliran}</div>
+    <p class="muted" style="text-align:center;">${escapeHtml(sedang.nama)}</p>
+    <div class="actions">
+      <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
+      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
+      <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
+      <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">Rekod Perubatan</a>
+    </div>
+  ` : '<p class="muted" style="text-align:center;padding:20px 0;margin:0;">Tiada pesakit sedang dilayan.</p>';
+
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="nav-bar"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/staff">Akaun Klinik</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a> &middot; <a href="/admin/rekod">Rekod Perubatan</a></p>
+    <details class="nav-bar">
+      <summary>&#9776; Menu</summary>
+      <div class="nav-menu-list">
+        <a href="/admin/logout">Log keluar</a>
+        <a href="/admin/tetapan">Tetapan Klinik</a>
+        <a href="/paparan">Paparan</a>
+        <a href="/admin/staff">Akaun Klinik</a>
+        <a href="/admin/doktor">Doktor</a>
+        <a href="/admin/ubat">Stok Ubat</a>
+        <a href="/admin/supplier">Supplier</a>
+        <a href="/admin/rekod">Rekod Perubatan</a>
+      </div>
+    </details>
     <div class="card">
-      <h2>Sedang Dilayan</h2>
-      <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
-      ${sedang ? `
-        <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
-        <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
-        <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
-        <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">Rekod Perubatan</a>
-      ` : ''}
+      <h2>Sedang Dilayan (${sedang ? 1 : 0})</h2>
+      ${sedangBody}
     </div>
     <div class="card">
       <h2>Senarai Menunggu (${menunggu.length})</h2>
       ${senarai}
     </div>
+    <a class="fab" href="/giliran" title="Daftar Pelanggan Baru">+</a>
   `;
   return c.html(page({ title: 'Admin', appName: tetapan.nama_klinik, body, refresh: 20 }));
 });
