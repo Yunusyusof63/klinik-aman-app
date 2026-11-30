@@ -116,7 +116,8 @@ adminRoute.get('/admin', async (c) => {
         <a href="/admin/logout">Log keluar</a>
         <a href="/admin/tetapan">Tetapan Klinik</a>
         <a href="/paparan">Paparan</a>
-        <a href="/admin/staff">Akaun Klinik</a>
+        <a href="/admin/akaun">Akaun Klinik</a>
+        <a href="/admin/staff">Staff</a>
         <a href="/admin/doktor">Doktor</a>
         <a href="/admin/ubat">Stok Ubat</a>
         <a href="/admin/supplier">Supplier</a>
@@ -335,6 +336,126 @@ adminRoute.post('/admin/staff/:id/reset', async (c) => {
   const hash = await hashPassword(kataLaluanBaru);
   await db`UPDATE admin_staff SET kata_laluan_hash = ${hash} WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/staff');
+});
+
+// Akaun Klinik — ringkasan untung rugi syarikat. Pendapatan dikira automatik
+// dari rekod bayaran (resit); perbelanjaan dimasukkan manual oleh admin utama.
+// Data kewangan sensitif, jadi had kepada admin utama sahaja (sama macam staff).
+adminRoute.use('/admin/akaun', requireOwner);
+adminRoute.use('/admin/akaun/*', requireOwner);
+
+adminRoute.get('/admin/akaun', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+
+  const bulanQuery = (c.req.query('bulan') || '').trim();
+  const bulanSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit' }).format(new Date()).slice(0, 7);
+  const bulan = /^\d{4}-\d{2}$/.test(bulanQuery) ? bulanQuery : bulanSemasa;
+
+  const pendapatanRows = await db`
+    SELECT id, jumlah_rm, kaedah, no_resit, dicipta_pada
+    FROM bayaran
+    WHERE to_char(dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur', 'YYYY-MM') = ${bulan}
+    ORDER BY dicipta_pada DESC
+  `;
+  const perbelanjaanRows = await db`
+    SELECT id, tarikh, kategori, keterangan, jumlah_rm
+    FROM perbelanjaan
+    WHERE to_char(tarikh, 'YYYY-MM') = ${bulan}
+    ORDER BY tarikh DESC, id DESC
+  `;
+
+  const jumlahPendapatan = pendapatanRows.reduce((j: number, r: any) => j + Number(r.jumlah_rm), 0);
+  const jumlahPerbelanjaan = perbelanjaanRows.reduce((j: number, r: any) => j + Number(r.jumlah_rm), 0);
+  const untungRugi = jumlahPendapatan - jumlahPerbelanjaan;
+
+  const fmtRm = (n: number) => `RM ${n.toFixed(2)}`;
+  const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
+  const tarikhSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+
+  const senaraiPendapatan = pendapatanRows.map((r: any) => `
+    <div class="row">
+      <span>${fmtTarikh(r.dicipta_pada)} &middot; Resit ${escapeHtml(r.no_resit)}<br/><span class="muted">${escapeHtml(r.kaedah || 'tunai')}</span></span>
+      <span>${fmtRm(Number(r.jumlah_rm))}</span>
+    </div>
+  `).join('') || '<p class="muted">Tiada pendapatan direkodkan bulan ini.</p>';
+
+  const senaraiPerbelanjaan = perbelanjaanRows.map((r: any) => `
+    <div class="row">
+      <span>${fmtTarikh(r.tarikh)} &middot; ${escapeHtml(r.keterangan)}<br/><span class="muted">${escapeHtml(r.kategori)}</span></span>
+      <span>
+        ${fmtRm(Number(r.jumlah_rm))}
+        <form method="post" action="/admin/akaun/${r.id}/padam?bulan=${bulan}" style="display:inline;" onsubmit="return confirm('Padam perbelanjaan ini?');">
+          <button type="submit" class="btn-danger" style="padding:4px 10px;margin:0 0 0 6px;font-size:.8rem;">Padam</button>
+        </form>
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada perbelanjaan direkodkan bulan ini.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Akaun Klinik — Untung Rugi</h2>
+      <form method="get" action="/admin/akaun" style="margin-bottom:10px;">
+        <label>Pilih Bulan</label>
+        <input name="bulan" type="month" value="${bulan}" onchange="this.form.submit()" />
+      </form>
+      <div class="row"><span>Jumlah Pendapatan</span><span>${fmtRm(jumlahPendapatan)}</span></div>
+      <div class="row"><span>Jumlah Perbelanjaan</span><span>${fmtRm(jumlahPerbelanjaan)}</span></div>
+      <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? 'Untung Bersih' : 'Rugi Bersih'}</b></span><span style="color:${untungRugi >= 0 ? '#0f5132' : '#c00000'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
+    </div>
+    <div class="card">
+      <h2>Tambah Perbelanjaan</h2>
+      <form method="post" action="/admin/akaun?bulan=${bulan}">
+        <label>Tarikh</label>
+        <input name="tarikh" type="date" value="${tarikhSemasa}" required />
+        <label>Kategori</label>
+        <select name="kategori">
+          <option value="sewa">Sewa</option>
+          <option value="utiliti">Utiliti</option>
+          <option value="gaji">Gaji</option>
+          <option value="ubat_bekalan">Ubat / Bekalan</option>
+          <option value="lain-lain" selected>Lain-lain</option>
+        </select>
+        <label>Keterangan</label>
+        <input name="keterangan" required />
+        <label>Jumlah (RM)</label>
+        <input name="jumlah_rm" type="number" step="0.01" min="0" required />
+        <button type="submit">Tambah Perbelanjaan</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Pendapatan Bulan Ini</h2>
+      ${senaraiPendapatan}
+    </div>
+    <div class="card">
+      <h2>Perbelanjaan Bulan Ini</h2>
+      ${senaraiPerbelanjaan}
+    </div>
+  `;
+  return c.html(page({ title: 'Akaun Klinik', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/akaun', async (c) => {
+  const db = sql(c.env);
+  const bulan = (c.req.query('bulan') || '').trim();
+  const form = await c.req.formData();
+  const tarikh = String(form.get('tarikh') || '').trim();
+  const kategori = String(form.get('kategori') || 'lain-lain').trim();
+  const keterangan = String(form.get('keterangan') || '').trim();
+  const jumlahRm = parseFloat(String(form.get('jumlah_rm') || '0'));
+  if (tarikh && keterangan && jumlahRm > 0) {
+    await db`INSERT INTO perbelanjaan (tarikh, kategori, keterangan, jumlah_rm) VALUES (${tarikh}, ${kategori}, ${keterangan}, ${jumlahRm})`;
+  }
+  return c.redirect(`/admin/akaun${bulan ? '?bulan=' + bulan : ''}`);
+});
+
+adminRoute.post('/admin/akaun/:id/padam', async (c) => {
+  const db = sql(c.env);
+  const bulan = (c.req.query('bulan') || '').trim();
+  await db`DELETE FROM perbelanjaan WHERE id = ${c.req.param('id')}`;
+  return c.redirect(`/admin/akaun${bulan ? '?bulan=' + bulan : ''}`);
 });
 
 adminRoute.get('/admin/doktor', async (c) => {
