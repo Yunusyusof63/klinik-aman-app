@@ -30,10 +30,37 @@ export async function verifyAdminPassword(env: Env, password: string): Promise<b
   return computed === hashHex;
 }
 
-export async function createSession(env: Env): Promise<string> {
+function randomSaltHex(): string {
+  const bytes = crypto.getRandomValues(new Uint8Array(16));
+  return Array.from(bytes).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function hashPassword(password: string): Promise<string> {
+  const saltHex = randomSaltHex();
+  const hashHex = await pbkdf2Hex(password, saltHex);
+  return `${saltHex}:${hashHex}`;
+}
+
+// Akaun staff/admin tambahan (selain akaun utama admin_klinik). Login guna
+// nama + kata laluan; hanya staff yang 'aktif' dibenarkan log masuk.
+export async function verifyStaffPassword(env: Env, nama: string, password: string): Promise<{ id: number; nama: string } | null> {
+  const db = sql(env);
+  const rows = await db`SELECT id, nama, kata_laluan_hash FROM admin_staff WHERE nama = ${nama} AND aktif = true`;
+  if (rows.length === 0) return null;
+  const [saltHex, hashHex] = (rows[0].kata_laluan_hash as string).split(':');
+  const computed = await pbkdf2Hex(password, saltHex);
+  if (computed !== hashHex) return null;
+  return { id: rows[0].id as number, nama: rows[0].nama as string };
+}
+
+export async function createSession(env: Env, staffId?: number): Promise<string> {
   const token = crypto.randomUUID() + crypto.randomUUID();
   const db = sql(env);
-  await db`INSERT INTO admin_sesi (token) VALUES (${token})`;
+  if (staffId) {
+    await db`INSERT INTO admin_sesi (token, staff_id) VALUES (${token}, ${staffId})`;
+  } else {
+    await db`INSERT INTO admin_sesi (token) VALUES (${token})`;
+  }
   return token;
 }
 
@@ -42,6 +69,17 @@ export async function isValidSession(env: Env, token: string | undefined): Promi
   const db = sql(env);
   const rows = await db`SELECT 1 FROM admin_sesi WHERE token = ${token} AND dicipta_pada > now() - interval '30 days'`;
   return rows.length > 0;
+}
+
+// Kembalikan sama ada sesi ni ialah akaun utama (staff_id null) atau akaun
+// staff (ada staff_id) — guna untuk sekat panel urus staff kepada admin utama
+// sahaja (elak staff beri diri sendiri akses lebih).
+export async function isOwnerSession(env: Env, token: string | undefined): Promise<boolean> {
+  if (!token) return false;
+  const db = sql(env);
+  const rows = await db`SELECT staff_id FROM admin_sesi WHERE token = ${token} AND dicipta_pada > now() - interval '30 days'`;
+  if (rows.length === 0) return false;
+  return rows[0].staff_id === null;
 }
 
 export function getCookie(c: Context, name: string): string | undefined {

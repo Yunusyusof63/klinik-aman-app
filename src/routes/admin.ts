@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
-import { verifyAdminPassword, createSession, isValidSession, getCookie, setCookie, clearCookie } from '../auth';
+import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
 import { buatResitPdf, buatSijilMcPdf } from '../pdf';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
@@ -14,12 +14,23 @@ async function requireAuth(c: any, next: any) {
   await next();
 }
 
+// Panel urus staff hanya untuk akaun utama (bukan akaun staff), supaya staff
+// tak boleh beri diri sendiri atau orang lain akses lebih.
+async function requireOwner(c: any, next: any) {
+  const token = getCookie(c, 'admin_sesi');
+  const ok = await isOwnerSession(c.env, token);
+  if (!ok) return c.html(page({ title: 'Tiada Akses', appName: 'Klinik', body: '<p style="text-align:center;">Hanya admin utama boleh akses panel ini.</p><p class="top-link" style="text-align:center;"><a href="/admin">Kembali</a></p>' }));
+  await next();
+}
+
 adminRoute.get('/admin/login', async (c) => {
   const tetapan = await getTetapan(c.env);
   const body = `
     <h1>Log Masuk Admin</h1>
     <div class="card">
       <form method="post" action="/admin/login">
+        <label>Nama Staff (kosongkan jika admin utama)</label>
+        <input name="nama" autocomplete="off" />
         <label>Kata Laluan</label>
         <input name="kata_laluan" type="password" required />
         <button type="submit">Log Masuk</button>
@@ -32,14 +43,26 @@ adminRoute.get('/admin/login', async (c) => {
 adminRoute.post('/admin/login', async (c) => {
   const tetapan = await getTetapan(c.env);
   const form = await c.req.formData();
+  const nama = String(form.get('nama') || '').trim();
   const kataLaluan = String(form.get('kata_laluan') || '');
-  const ok = await verifyAdminPassword(c.env, kataLaluan);
-  if (!ok) {
+
+  let token: string | null = null;
+  if (nama) {
+    const staff = await verifyStaffPassword(c.env, nama, kataLaluan);
+    if (staff) token = await createSession(c.env, staff.id);
+  } else {
+    const ok = await verifyAdminPassword(c.env, kataLaluan);
+    if (ok) token = await createSession(c.env);
+  }
+
+  if (!token) {
     const body = `
       <h1>Log Masuk Admin</h1>
       <div class="card">
-        <p style="color:#b02a37;">Kata laluan salah. Sila cuba lagi.</p>
+        <p style="color:#b02a37;">Nama / kata laluan salah. Sila cuba lagi.</p>
         <form method="post" action="/admin/login">
+          <label>Nama Staff (kosongkan jika admin utama)</label>
+          <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
           <label>Kata Laluan</label>
           <input name="kata_laluan" type="password" required />
           <button type="submit">Log Masuk</button>
@@ -48,7 +71,6 @@ adminRoute.post('/admin/login', async (c) => {
     `;
     return c.html(page({ title: 'Log Masuk Admin', appName: tetapan.nama_klinik, body }));
   }
-  const token = await createSession(c.env);
   c.header('Set-Cookie', setCookie('admin_sesi', token));
   return c.redirect('/admin');
 });
@@ -77,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -186,6 +208,102 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
     </div>
   `;
   return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.use('/admin/staff', requireOwner);
+adminRoute.use('/admin/staff/*', requireOwner);
+
+adminRoute.get('/admin/staff', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const staff = await db`SELECT id, nama, aktif, dicipta_pada FROM admin_staff ORDER BY dicipta_pada DESC`;
+  const tambah = c.req.query('tambah') === '1';
+  const ralat = c.req.query('ralat');
+
+  const senarai = staff.map((r: any) => `
+    <div class="row">
+      <span>${escapeHtml(r.nama)} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}</span>
+      <span>
+        <form method="post" action="/admin/staff/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
+          <button type="submit">${r.aktif ? 'Nyahaktifkan' : 'Aktifkan'}</button>
+        </form>
+        <form method="post" action="/admin/staff/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam akaun ${escapeHtml(r.nama)}?');">
+          <button type="submit">Padam</button>
+        </form>
+      </span>
+    </div>
+    <div class="row">
+      <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;">
+        <input name="kata_laluan_baru" type="password" placeholder="Kata laluan baru" required style="flex:1;" />
+        <button type="submit">Set Semula Kata Laluan</button>
+      </form>
+    </div>
+  `).join('') || '<p class="muted">Tiada akaun staff lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Tambah Akaun Staff</h2>
+      ${tambah ? '<p style="color:#0f5132;">Akaun staff berjaya ditambah.</p>' : ''}
+      ${ralat === 'wujud' ? '<p style="color:#c00000;">Nama staff tu dah wujud. Guna nama lain.</p>' : ''}
+      <form method="post" action="/admin/staff">
+        <label>Nama Staff</label>
+        <input name="nama" autocomplete="off" required />
+        <label>Kata Laluan</label>
+        <input name="kata_laluan" type="password" autocomplete="off" required />
+        <button type="submit">Tambah Staff</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Senarai Akaun Staff</h2>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Admin — Staff', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/staff', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const nama = String(form.get('nama') || '').trim();
+  const kataLaluan = String(form.get('kata_laluan') || '');
+  if (!nama || !kataLaluan) return c.redirect('/admin/staff');
+  const hash = await hashPassword(kataLaluan);
+  try {
+    await db`INSERT INTO admin_staff (nama, kata_laluan_hash) VALUES (${nama}, ${hash})`;
+  } catch (e) {
+    return c.redirect('/admin/staff?ralat=wujud');
+  }
+  return c.redirect('/admin/staff?tambah=1');
+});
+
+adminRoute.post('/admin/staff/:id/nyahaktif', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE admin_staff SET aktif = false WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff');
+});
+
+adminRoute.post('/admin/staff/:id/aktifkan', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE admin_staff SET aktif = true WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff');
+});
+
+adminRoute.post('/admin/staff/:id/padam', async (c) => {
+  const db = sql(c.env);
+  await db`DELETE FROM admin_staff WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff');
+});
+
+adminRoute.post('/admin/staff/:id/reset', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const kataLaluanBaru = String(form.get('kata_laluan_baru') || '');
+  if (!kataLaluanBaru) return c.redirect('/admin/staff');
+  const hash = await hashPassword(kataLaluanBaru);
+  await db`UPDATE admin_staff SET kata_laluan_hash = ${hash} WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff');
 });
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {
