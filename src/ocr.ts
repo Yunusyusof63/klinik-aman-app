@@ -56,8 +56,14 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
   });
 
   const rawResponse: unknown = result?.response;
-  const responseText: string = typeof rawResponse === 'string' ? rawResponse : '';
-  const parsed = extractJson(responseText);
+  // Model ini kadangkala pulangkan objek JSON terus dalam `response`, kadangkala
+  // sebagai teks yang mengandungi JSON. Tangani kedua-duanya.
+  let parsed: any = null;
+  if (typeof rawResponse === 'string') {
+    parsed = extractJson(rawResponse);
+  } else if (rawResponse && typeof rawResponse === 'object') {
+    parsed = rawResponse;
+  }
 
   const out: Partial<IcData> & { _debug?: string } = {};
   if (parsed) {
@@ -65,7 +71,7 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
     if (typeof parsed.no_kp === 'string') out.no_kp = parsed.no_kp.trim();
     if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
   }
-  // Sementara: sertakan respons mentah model untuk diagnosis jika tiada medan berjaya diisi.
+  // Jika tiada medan berjaya diisi (cth. gambar kabur), sertakan respons mentah untuk bantu diagnosis.
   if (!out.nama && !out.no_kp && !out.alamat) {
     let debugSource: string;
     if (typeof rawResponse === 'string') {
