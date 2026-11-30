@@ -99,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -453,6 +453,85 @@ adminRoute.post('/admin/ubat/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM stok_ubat WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/ubat');
+});
+
+adminRoute.get('/admin/supplier', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const q = (c.req.query('q') || '').trim();
+  const senaraiSupplier = q
+    ? await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier WHERE nama_syarikat ILIKE ${'%' + q + '%'} ORDER BY nama_syarikat ASC`
+    : await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier ORDER BY nama_syarikat ASC`;
+
+  const senarai = senaraiSupplier.map((r: any) => `
+    <div class="row">
+      <span>
+        <b>${escapeHtml(r.nama_syarikat)}</b>
+        ${r.nama_kenalan ? ' &middot; ' + escapeHtml(r.nama_kenalan) : ''}
+        ${r.no_telefon ? ' &middot; ' + escapeHtml(r.no_telefon) : ''}
+        ${r.alamat ? `<br/><span class="muted">${escapeHtml(r.alamat)}</span>` : ''}
+        ${r.barang_dibekalkan ? `<br/><span class="muted">Bekalan: ${escapeHtml(r.barang_dibekalkan)}</span>` : ''}
+        ${r.nota ? `<br/><span class="muted">${escapeHtml(r.nota)}</span>` : ''}
+      </span>
+      <span>
+        <form method="post" action="/admin/supplier/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_syarikat)}?');">
+          <button type="submit">Padam</button>
+        </form>
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada supplier didaftarkan lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Tambah Supplier</h2>
+      <form method="post" action="/admin/supplier">
+        <label>Nama Syarikat</label>
+        <input name="nama_syarikat" required />
+        <label>Nama Kenalan (pilihan)</label>
+        <input name="nama_kenalan" />
+        <label>No. Telefon (pilihan)</label>
+        <input name="no_telefon" />
+        <label>Alamat (pilihan)</label>
+        <input name="alamat" />
+        <label>Barang Dibekalkan (pilihan)</label>
+        <input name="barang_dibekalkan" />
+        <label>Nota (pilihan)</label>
+        <input name="nota" />
+        <button type="submit">Tambah Supplier</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Senarai Supplier</h2>
+      <form method="get" action="/admin/supplier" style="margin-bottom:12px;">
+        <input name="q" placeholder="Cari nama syarikat..." value="${escapeHtml(q)}" />
+        <button type="submit">Cari</button>
+      </form>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Supplier', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/supplier', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const nama_syarikat = String(form.get('nama_syarikat') || '').trim();
+  const nama_kenalan = String(form.get('nama_kenalan') || '').trim();
+  const no_telefon = String(form.get('no_telefon') || '').trim();
+  const alamat = String(form.get('alamat') || '').trim();
+  const barang_dibekalkan = String(form.get('barang_dibekalkan') || '').trim();
+  const nota = String(form.get('nota') || '').trim();
+  if (!nama_syarikat) return c.redirect('/admin/supplier');
+  await db`INSERT INTO supplier (nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota) VALUES (${nama_syarikat}, ${nama_kenalan}, ${no_telefon}, ${alamat}, ${barang_dibekalkan}, ${nota})`;
+  return c.redirect('/admin/supplier');
+});
+
+adminRoute.post('/admin/supplier/:id/padam', async (c) => {
+  const db = sql(c.env);
+  await db`DELETE FROM supplier WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/supplier');
 });
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {
