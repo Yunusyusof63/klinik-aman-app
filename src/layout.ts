@@ -108,6 +108,13 @@ export function baseStyles(): string {
     .tiket-number-label { font-size:.82rem; color:var(--muted); margin:0 0 2px; font-weight:600; }
     .tiket-cta { background:var(--teal); color:#fff; }
     .tiket-cta:hover { background:#084450; }
+
+    /* Papan pemuka — jalur maklumat ringkas + bar pecahan status */
+    .info-strip { background:var(--surface); border:1px solid var(--line); border-radius:12px; padding:10px 14px; font-size:.88rem; color:var(--muted); margin-bottom:14px; }
+    .info-strip b { color:var(--ink); }
+    .status-bar { display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--line); margin:4px 0 12px; }
+    .status-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:.8rem; color:var(--muted); }
+    .status-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:middle; }
   </style>`;
 }
 

@@ -146,6 +146,14 @@ adminRoute.get('/admin', async (c) => {
   const pesakitHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   const selesaiHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   const pendapatanHariIni = await db`SELECT COALESCE(SUM(jumlah_rm),0)::numeric AS jumlah FROM bayaran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
+  const purataTungguRows = await db`
+    SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (dipanggil_pada - dicipta_pada)) / 60), 0)::numeric AS purata_minit
+    FROM pesakit_giliran
+    WHERE dipanggil_pada IS NOT NULL
+      AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+  `;
+  const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
+  const stokRendah = await db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`;
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
@@ -212,13 +220,48 @@ adminRoute.get('/admin', async (c) => {
       </div>
     </div>
 
+    <div class="info-strip">⏱ Purata masa tunggu hari ini: <b>${purataTunggu > 0 ? purataTunggu + ' minit' : '-'}</b></div>
+
     <div class="dark-card">
       <h2 style="color:#fff;margin-top:0;">Sedang Dilayan (${sedang ? 1 : 0})</h2>
       ${sedangBody}
     </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Pecahan Status Hari Ini</h2>
+      ${(() => {
+        const jumlahSemua = Math.max(1, menunggu.length + (sedang ? 1 : 0) + selesaiHariIni[0].n);
+        const pMenunggu = (menunggu.length / jumlahSemua) * 100;
+        const pDipanggil = ((sedang ? 1 : 0) / jumlahSemua) * 100;
+        const pSelesai = (selesaiHariIni[0].n / jumlahSemua) * 100;
+        return `
+        <div class="status-bar">
+          ${menunggu.length ? `<div style="flex:${pMenunggu};background:var(--gold);"></div>` : ''}
+          ${sedang ? `<div style="flex:${pDipanggil};background:var(--teal);"></div>` : ''}
+          ${selesaiHariIni[0].n ? `<div style="flex:${pSelesai};background:var(--brand);"></div>` : ''}
+        </div>
+        <div class="status-legend">
+          <span><i style="background:var(--gold);"></i>Menunggu (${menunggu.length})</span>
+          <span><i style="background:var(--teal);"></i>Sedang Dilayan (${sedang ? 1 : 0})</span>
+          <span><i style="background:var(--brand);"></i>Selesai (${selesaiHariIni[0].n})</span>
+        </div>`;
+      })()}
+    </div>
+
     <div class="card">
       <h2>Senarai Menunggu (${menunggu.length})</h2>
       ${senarai}
+    </div>
+
+    <div class="card">
+      <h2 style="margin-top:0;">Stok Ubat Perlu Perhatian</h2>
+      ${stokRendah.length ? stokRendah.map((r: any) => `
+        <div class="row">
+          <span>${escapeHtml(r.nama_ubat)} <span class="muted">(${r.kuantiti} ${escapeHtml(r.unit)})</span></span>
+          <span class="badge badge-dipanggil" style="background:var(--danger-pale);color:var(--danger);">Stok Rendah</span>
+        </div>
+      `).join('') : '<p class="muted">Semua stok mencukupi.</p>'}
+      <p class="muted top-link" style="margin-top:10px;"><a href="/admin/ubat">Urus Stok Ubat &rarr;</a></p>
     </div>
     <a class="fab" href="/giliran" title="Daftar Pelanggan Baru">+</a>
   `;
