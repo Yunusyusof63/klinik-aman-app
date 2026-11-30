@@ -118,10 +118,11 @@ adminRoute.get('/admin', async (c) => {
         <a href="/paparan">Paparan</a>
         <a href="/admin/akaun">Akaun Klinik</a>
         <a href="/admin/staff">Staff</a>
+        <a href="/admin/kehadiran">Kehadiran</a>
         <a href="/admin/pelanggan">Senarai Pelanggan</a>
         <a href="/admin/doktor">Doktor</a>
         <a href="/admin/ubat">Stok Ubat</a>
-        <a href="/admin/supplier">Supplier</a>
+        <a href="/admin/supplier">Pembekal</a>
         <a href="/admin/rekod">Rekod Perubatan</a>
       </div>
     </details>
@@ -624,11 +625,11 @@ adminRoute.get('/admin/supplier', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
-  const senaraiSupplier = q
+  const senaraiPembekal = q
     ? await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier WHERE nama_syarikat ILIKE ${'%' + q + '%'} ORDER BY nama_syarikat ASC`
     : await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier ORDER BY nama_syarikat ASC`;
 
-  const senarai = senaraiSupplier.map((r: any) => `
+  const senarai = senaraiPembekal.map((r: any) => `
     <div class="row">
       <span>
         <b>${escapeHtml(r.nama_syarikat)}</b>
@@ -644,13 +645,13 @@ adminRoute.get('/admin/supplier', async (c) => {
         </form>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada supplier didaftarkan lagi.</p>';
+  `).join('') || '<p class="muted">Tiada pembekal didaftarkan lagi.</p>';
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="top-link"><a href="/admin">Kembali</a></p>
     <div class="card">
-      <h2>Tambah Supplier</h2>
+      <h2>Tambah Pembekal</h2>
       <form method="post" action="/admin/supplier">
         <label>Nama Syarikat</label>
         <input name="nama_syarikat" required />
@@ -664,11 +665,11 @@ adminRoute.get('/admin/supplier', async (c) => {
         <input name="barang_dibekalkan" />
         <label>Nota (pilihan)</label>
         <input name="nota" />
-        <button type="submit">Tambah Supplier</button>
+        <button type="submit">Tambah Pembekal</button>
       </form>
     </div>
     <div class="card">
-      <h2>Senarai Supplier</h2>
+      <h2>Senarai Pembekal</h2>
       <form method="get" action="/admin/supplier" style="margin-bottom:12px;">
         <input name="q" placeholder="Cari nama syarikat..." value="${escapeHtml(q)}" />
         <button type="submit">Cari</button>
@@ -676,7 +677,7 @@ adminRoute.get('/admin/supplier', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Supplier', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: 'Pembekal', appName: tetapan.nama_klinik, body }));
 });
 
 adminRoute.post('/admin/supplier', async (c) => {
@@ -697,6 +698,86 @@ adminRoute.post('/admin/supplier/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM supplier WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/supplier');
+});
+
+// Kehadiran staff — rekod masa masuk/keluar harian. Mana-mana akaun yang
+// log masuk (staff atau admin utama) boleh tandakan kehadiran sesiapa sahaja,
+// supaya staff boleh tanda diri sendiri atau rakan sekerja di kaunter yang sama.
+adminRoute.get('/admin/kehadiran', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+
+  const tarikhSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
+  const tarikhQuery = (c.req.query('tarikh') || '').trim();
+  const tarikh = /^\d{4}-\d{2}-\d{2}$/.test(tarikhQuery) ? tarikhQuery : tarikhSemasa;
+  const isHariIni = tarikh === tarikhSemasa;
+
+  const staffAktif = await db`SELECT id, nama FROM admin_staff WHERE aktif = true ORDER BY nama ASC`;
+  const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar FROM kehadiran WHERE tarikh = ${tarikh}`;
+  const rekodMap = new Map(rekod.map((r: any) => [r.nama_staff, r]));
+
+  const senaraiOrang = [{ id: '', nama: 'Admin Utama' }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string }))];
+  const fmtMasa = (t: any) => t ? new Date(t).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
+
+  const senarai = senaraiOrang.map((o) => {
+    const r: any = rekodMap.get(o.nama);
+    let status: string;
+    if (!r || !r.masa_masuk) {
+      status = isHariIni
+        ? `<form method="post" action="/admin/kehadiran/masuk?tarikh=${tarikh}" style="display:inline;"><input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" /><button type="submit">Masuk</button></form>`
+        : '<span class="muted">Tiada rekod</span>';
+    } else if (!r.masa_keluar) {
+      status = `<span class="badge badge-dipanggil">Masuk ${fmtMasa(r.masa_masuk)}</span>` + (isHariIni ? ` <form method="post" action="/admin/kehadiran/keluar?tarikh=${tarikh}" style="display:inline;"><input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><button type="submit">Keluar</button></form>` : '');
+    } else {
+      status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)} &ndash; ${fmtMasa(r.masa_keluar)}</span>`;
+    }
+    return `<div class="row"><span>${escapeHtml(o.nama)}</span><span>${status}</span></div>`;
+  }).join('');
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Kehadiran Staff</h2>
+      <form method="get" action="/admin/kehadiran" style="margin-bottom:10px;">
+        <label>Tarikh</label>
+        <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
+      </form>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Kehadiran', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/kehadiran/masuk', async (c) => {
+  const db = sql(c.env);
+  const tarikh = (c.req.query('tarikh') || '').trim();
+  const form = await c.req.formData();
+  const namaStaff = String(form.get('nama_staff') || '').trim();
+  const staffIdRaw = String(form.get('staff_id') || '').trim();
+  const staffId = staffIdRaw ? parseInt(staffIdRaw, 10) : null;
+  if (namaStaff) {
+    await db`
+      INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk)
+      VALUES (${staffId}, ${namaStaff}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now())
+      ON CONFLICT (nama_staff, tarikh) DO NOTHING
+    `;
+  }
+  return c.redirect(`/admin/kehadiran${tarikh ? '?tarikh=' + tarikh : ''}`);
+});
+
+adminRoute.post('/admin/kehadiran/keluar', async (c) => {
+  const db = sql(c.env);
+  const tarikh = (c.req.query('tarikh') || '').trim();
+  const form = await c.req.formData();
+  const namaStaff = String(form.get('nama_staff') || '').trim();
+  if (namaStaff) {
+    await db`
+      UPDATE kehadiran SET masa_keluar = now()
+      WHERE nama_staff = ${namaStaff} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_keluar IS NULL
+    `;
+  }
+  return c.redirect(`/admin/kehadiran${tarikh ? '?tarikh=' + tarikh : ''}`);
 });
 
 adminRoute.get('/admin/rekod', async (c) => {
