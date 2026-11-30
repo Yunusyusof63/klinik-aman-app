@@ -37,6 +37,8 @@ export function baseStyles(): string {
     .badge-menunggu { background:#fff3cd; color:#856404; }
     .badge-dipanggil { background:#cfe2ff; color:#084298; }
     .badge-selesai { background:#d1e7dd; color:#0f5132; }
+    @keyframes kelip-merah { 0%, 100% { opacity:1; } 50% { opacity:0.25; } }
+    .notis-kelip { animation: kelip-merah 1s infinite; color:#c00000; font-weight:700; }
   </style>`;
 }
 

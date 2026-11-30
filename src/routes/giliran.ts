@@ -198,7 +198,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
           window.speechSynthesis.speak(ujian);
         } catch (e) {}
         if (papar) {
-          statusBunyi.textContent = 'Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.';
+          statusBunyi.innerHTML = '<span class="notis-kelip">⚠️ AMARAN: JANGAN TUTUP SKRIN INI ⚠️</span><br/><span class="notis-kelip">Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.</span>';
           btnAktif.disabled = true;
           btnAktif.style.opacity = '0.6';
         }
