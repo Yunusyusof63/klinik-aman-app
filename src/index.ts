@@ -5,6 +5,7 @@ import { page, escapeHtml } from './layout';
 import { giliranRoute } from './routes/giliran';
 import { paparanRoute } from './routes/paparan';
 import { adminRoute } from './routes/admin';
+import { pembekalRoute } from './routes/pembekal';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -35,6 +36,7 @@ app.get('/', async (c) => {
 app.route('/', giliranRoute);
 app.route('/', paparanRoute);
 app.route('/', adminRoute);
+app.route('/', pembekalRoute);
 
 app.notFound((c) => c.text('Halaman tidak dijumpai', 404));
 

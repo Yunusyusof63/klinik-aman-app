@@ -93,3 +93,72 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
   }
   return out;
 }
+
+export type ItemResit = { nama: string; kuantiti: number; unit: string; harga_rm: number | null };
+export type ResitPembekalData = { items: ItemResit[]; jumlah_rm: number | null; _debug?: string };
+
+/**
+ * Imbas resit/invois/nota penghantaran daripada pembekal, keluarkan senarai
+ * item (nama, kuantiti, unit, harga seunit jika ada) + jumlah keseluruhan,
+ * supaya admin klinik tak perlu taip manual sebelum sahkan ke dalam stok.
+ */
+export async function ocrResitPembekal(env: Env, imageBuf: ArrayBuffer, mimeType: string): Promise<ResitPembekalData> {
+  const base64 = arrayBufferToBase64(imageBuf);
+  const imageDataUrl = `data:${mimeType};base64,${base64}`;
+
+  const instruksi = `Ini ialah gambar resit, invois, atau nota penghantaran daripada pembekal ubat/bekalan klinik. Baca setiap baris barang pada resit ini.
+
+Kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"items": [{"nama": "<nama barang/ubat>", "kuantiti": <nombor kuantiti>, "unit": "<unit cth. biji/kotak/botol/tiub, jika tiada letak \\"biji\\">", "harga_rm": <harga untuk baris itu dalam RM, nombor sahaja tanpa simbol RM, atau null jika tidak kelihatan>}], "jumlah_rm": <jumlah keseluruhan resit dalam RM, nombor sahaja, atau null jika tidak kelihatan>}
+
+Jika resit tidak jelas atau tiada barang dapat dikesan, pulangkan {"items": [], "jumlah_rm": null}.`;
+
+  const messages = [
+    { role: 'system', content: 'Anda adalah pembantu OCR yang membaca resit/invois pembekal dan mengembalikan output JSON yang tepat sahaja, tanpa penjelasan tambahan.' },
+    { role: 'user', content: instruksi },
+  ];
+
+  const result: any = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+    messages,
+    image: imageDataUrl,
+    max_tokens: 1024,
+  });
+
+  const rawResponse: unknown = result?.response;
+  let parsed: any = null;
+  if (typeof rawResponse === 'string') {
+    parsed = extractJson(rawResponse);
+  } else if (rawResponse && typeof rawResponse === 'object') {
+    parsed = rawResponse;
+  }
+
+  const out: ResitPembekalData = { items: [], jumlah_rm: null };
+  if (parsed && Array.isArray(parsed.items)) {
+    out.items = parsed.items
+      .filter((it: any) => it && typeof it.nama === 'string' && it.nama.trim())
+      .map((it: any) => ({
+        nama: String(it.nama).trim(),
+        kuantiti: Number.isFinite(Number(it.kuantiti)) ? Math.max(0, Math.round(Number(it.kuantiti))) : 1,
+        unit: typeof it.unit === 'string' && it.unit.trim() ? it.unit.trim() : 'biji',
+        harga_rm: Number.isFinite(Number(it.harga_rm)) ? Number(it.harga_rm) : null,
+      }));
+  }
+  if (parsed && Number.isFinite(Number(parsed.jumlah_rm))) {
+    out.jumlah_rm = Number(parsed.jumlah_rm);
+  }
+
+  if (out.items.length === 0) {
+    let debugSource: string;
+    if (typeof rawResponse === 'string') {
+      debugSource = rawResponse;
+    } else {
+      try {
+        debugSource = JSON.stringify(result);
+      } catch {
+        debugSource = String(result);
+      }
+    }
+    out._debug = debugSource.slice(0, 500);
+  }
+  return out;
+}

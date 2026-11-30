@@ -143,6 +143,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/admin/pelanggan">Senarai Pelanggan</a>
         <a href="/admin/doktor">Doktor</a>
         <a href="/admin/ubat">Stok Ubat</a>
+        <a href="/admin/pembekalan">Bekalan Ubat (Resit Pembekal)</a>
         <a href="/admin/supplier">Pembekal</a>
         <a href="/admin/rekod">Rekod Perubatan</a>
       </div>
@@ -590,8 +591,12 @@ adminRoute.get('/admin/ubat', async (c) => {
           <input name="kuantiti" type="number" value="${r.kuantiti}" style="width:80px;" required />
           <button type="submit">Kemaskini</button>
         </form>
-        <form method="post" action="/admin/ubat/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_ubat)}?');">
-          <button type="submit">Padam</button>
+        <form method="post" action="/admin/ubat/${r.id}/jual" style="display:inline-flex;gap:6px;align-items:center;margin-top:6px;" onsubmit="return confirm('Rekod jualan/penggunaan ${escapeHtml(r.nama_ubat)}? Stok akan dikurangkan.');">
+          <input name="kuantiti" type="number" min="1" placeholder="Jual/guna" style="width:90px;" required />
+          <button type="submit" class="btn-secondary">Jual/Guna</button>
+        </form>
+        <form method="post" action="/admin/ubat/${r.id}/padam" style="display:inline;margin-top:6px;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_ubat)}?');">
+          <button type="submit" class="btn-danger">Padam</button>
         </form>
       </span>
     </div>
@@ -646,6 +651,17 @@ adminRoute.post('/admin/ubat/:id/kemaskini', async (c) => {
   return c.redirect('/admin/ubat');
 });
 
+// Bila klinik jual/guna ubat untuk pesakit, kurangkan stok secara auto —
+// tak boleh jadi negatif (clamp kepada 0 jika kuantiti diminta lebih besar
+// drpd stok semasa).
+adminRoute.post('/admin/ubat/:id/jual', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const kuantiti = Math.max(0, parseInt(String(form.get('kuantiti') || '0'), 10) || 0);
+  await db`UPDATE stok_ubat SET kuantiti = GREATEST(kuantiti - ${kuantiti}, 0), dikemaskini_pada = now() WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/ubat');
+});
+
 adminRoute.post('/admin/ubat/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM stok_ubat WHERE id = ${c.req.param('id')}`;
@@ -657,10 +673,15 @@ adminRoute.get('/admin/supplier', async (c) => {
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
   const senaraiPembekal = q
-    ? await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier WHERE nama_syarikat ILIKE ${'%' + q + '%'} ORDER BY nama_syarikat ASC`
-    : await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota FROM supplier ORDER BY nama_syarikat ASC`;
+    ? await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota, token FROM supplier WHERE nama_syarikat ILIKE ${'%' + q + '%'} ORDER BY nama_syarikat ASC`
+    : await db`SELECT id, nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota, token FROM supplier ORDER BY nama_syarikat ASC`;
 
-  const senarai = senaraiPembekal.map((r: any) => `
+  const url = new URL(c.req.url);
+  const asalUrl = `${url.protocol}//${url.host}`;
+
+  const senarai = senaraiPembekal.map((r: any) => {
+    const pautanScan = `${asalUrl}/pembekal/${r.token}`;
+    return `
     <div class="row">
       <span>
         <b>${escapeHtml(r.nama_syarikat)}</b>
@@ -669,6 +690,8 @@ adminRoute.get('/admin/supplier', async (c) => {
         ${r.alamat ? `<br/><span class="muted">${escapeHtml(r.alamat)}</span>` : ''}
         ${r.barang_dibekalkan ? `<br/><span class="muted">Bekalan: ${escapeHtml(r.barang_dibekalkan)}</span>` : ''}
         ${r.nota ? `<br/><span class="muted">${escapeHtml(r.nota)}</span>` : ''}
+        <br/><span class="muted">Pautan Scan: <a href="${pautanScan}" target="_blank" rel="noopener">${pautanScan}</a></span>
+        ${r.no_telefon ? `<br/><a class="btn btn-secondary" style="margin-top:6px;background:#25D366;" target="_blank" rel="noopener" href="https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent('Salam, ini pautan khas untuk ' + r.nama_syarikat + ' imbas & hantar resit penghantaran ubat/bekalan ke ' + tetapan.nama_klinik + ': ' + pautanScan)}">📲 Kongsi Pautan ke WhatsApp</a>` : ''}
       </span>
       <span>
         <form method="post" action="/admin/supplier/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_syarikat)}?');">
@@ -676,7 +699,8 @@ adminRoute.get('/admin/supplier', async (c) => {
         </form>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada pembekal didaftarkan lagi.</p>';
+  `;
+  }).join('') || '<p class="muted">Tiada pembekal didaftarkan lagi.</p>';
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
@@ -721,7 +745,8 @@ adminRoute.post('/admin/supplier', async (c) => {
   const barang_dibekalkan = String(form.get('barang_dibekalkan') || '').trim();
   const nota = String(form.get('nota') || '').trim();
   if (!nama_syarikat) return c.redirect('/admin/supplier');
-  await db`INSERT INTO supplier (nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota) VALUES (${nama_syarikat}, ${nama_kenalan}, ${no_telefon}, ${alamat}, ${barang_dibekalkan}, ${nota})`;
+  const token = crypto.randomUUID();
+  await db`INSERT INTO supplier (nama_syarikat, nama_kenalan, no_telefon, alamat, barang_dibekalkan, nota, token) VALUES (${nama_syarikat}, ${nama_kenalan}, ${no_telefon}, ${alamat}, ${barang_dibekalkan}, ${nota}, ${token})`;
   return c.redirect('/admin/supplier');
 });
 
@@ -729,6 +754,175 @@ adminRoute.post('/admin/supplier/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM supplier WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/supplier');
+});
+
+const statusPembekalanLabel: Record<string, string> = { menunggu: 'Menunggu Pengesahan', disahkan: 'Disahkan', ditolak: 'Ditolak' };
+
+// Senarai resit/invois yang dihantar pembekal melalui portal /pembekal/:token
+// — admin semak & sahkan di sini sebelum stok ubat dikemaskini secara auto.
+adminRoute.get('/admin/pembekalan', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
+  const rows = await db`
+    SELECT p.id, p.jumlah_rm, p.status, p.dicipta_pada, p.items_json, s.nama_syarikat
+    FROM pembekalan p
+    JOIN supplier s ON s.id = p.supplier_id
+    ORDER BY (p.status = 'menunggu') DESC, p.dicipta_pada DESC
+    LIMIT 100
+  `;
+  const senarai = rows.map((r: any) => {
+    let bilItem = 0;
+    try { bilItem = JSON.parse(r.items_json).length; } catch (e) { bilItem = 0; }
+    return `
+      <div class="row">
+        <span>
+          <b>${escapeHtml(r.nama_syarikat)}</b> <span class="badge badge-${r.status === 'menunggu' ? 'menunggu' : r.status === 'disahkan' ? 'selesai' : 'dipanggil'}">${escapeHtml(statusPembekalanLabel[r.status] || r.status)}</span>
+          <br/><span class="muted">${bilItem} item${r.jumlah_rm != null ? ` &middot; RM ${Number(r.jumlah_rm).toFixed(2)}` : ''} &middot; ${fmtTarikh(r.dicipta_pada)}</span>
+        </span>
+        <a class="btn btn-secondary" href="/admin/pembekalan/${r.id}">Lihat</a>
+      </div>
+    `;
+  }).join('') || '<p class="muted">Tiada resit pembekal dihantar lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Bekalan Ubat (Resit Pembekal)</h2>
+      <p class="muted">Kongsi pautan khas pembekal (lihat di halaman <a href="/admin/supplier">Pembekal</a>) supaya mereka boleh imbas & hantar resit terus dari sini.</p>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.get('/admin/pembekalan/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
+  const id = c.req.param('id');
+  const rows = await db`
+    SELECT p.id, p.jumlah_rm, p.status, p.dicipta_pada, p.disahkan_pada, p.items_json, p.gambar_resit, p.nota, s.nama_syarikat
+    FROM pembekalan p
+    JOIN supplier s ON s.id = p.supplier_id
+    WHERE p.id = ${id}
+  `;
+  if (rows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Rekod tidak dijumpai.</p><p class="top-link" style="text-align:center;"><a href="/admin/pembekalan">Kembali</a></p>' }));
+  }
+  const r = rows[0] as any;
+  let items: any[] = [];
+  try { items = JSON.parse(r.items_json); } catch (e) { items = []; }
+
+  const gambarHtml = r.gambar_resit ? `<img src="${escapeHtml(r.gambar_resit)}" alt="Resit" style="max-width:100%;border-radius:8px;border:1px solid #eee;margin-bottom:10px;" />` : '';
+
+  if (r.status !== 'menunggu') {
+    const senaraiBaca = items.map((it: any) => `<li>${escapeHtml(it.nama)} &middot; ${it.kuantiti} ${escapeHtml(it.unit)}${it.harga_rm != null ? ` &middot; RM ${Number(it.harga_rm).toFixed(2)}` : ''}</li>`).join('');
+    const body = `
+      <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+      <p class="top-link"><a href="/admin/pembekalan">Kembali</a></p>
+      <div class="card">
+        <p><b>${escapeHtml(r.nama_syarikat)}</b> &middot; <span class="badge badge-${r.status === 'disahkan' ? 'selesai' : 'dipanggil'}">${escapeHtml(statusPembekalanLabel[r.status] || r.status)}</span></p>
+        ${gambarHtml}
+        <ul>${senaraiBaca}</ul>
+        ${r.jumlah_rm != null ? `<p><b>Jumlah: RM ${Number(r.jumlah_rm).toFixed(2)}</b></p>` : ''}
+        ${r.nota ? `<p class="muted">${escapeHtml(r.nota)}</p>` : ''}
+      </div>
+    `;
+    return c.html(page({ title: 'Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+  }
+
+  const barisItem = items.map((it: any, i: number) => `
+    <div class="card" style="margin-bottom:8px;padding:14px;">
+      <label>Nama Barang</label>
+      <input name="item_nama_${i}" value="${escapeHtml(it.nama)}" required />
+      <label>Kuantiti</label>
+      <input name="item_kuantiti_${i}" type="number" min="0" value="${Number(it.kuantiti) || 0}" required />
+      <label>Unit</label>
+      <input name="item_unit_${i}" value="${escapeHtml(it.unit || 'biji')}" />
+      <label>Harga Baris Ini (RM, pilihan)</label>
+      <input name="item_harga_${i}" type="number" step="0.01" min="0" value="${it.harga_rm != null ? Number(it.harga_rm) : ''}" />
+    </div>
+  `).join('');
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin/pembekalan">Kembali</a></p>
+    <div class="card">
+      <p><b>${escapeHtml(r.nama_syarikat)}</b> &middot; <span class="muted">${fmtTarikh(r.dicipta_pada)}</span></p>
+      ${gambarHtml}
+      ${r.nota ? `<p class="muted">Nota pembekal: ${escapeHtml(r.nota)}</p>` : ''}
+    </div>
+    <form method="post" action="/admin/pembekalan/${r.id}/sahkan">
+      <h2>Semak Item (betulkan jika perlu sebelum sahkan)</h2>
+      <input type="hidden" name="bil_item" value="${items.length}" />
+      ${barisItem}
+      <div class="card">
+        <label>Jumlah Keseluruhan Dibayar (RM)</label>
+        <input name="jumlah_rm" type="number" step="0.01" min="0" value="${r.jumlah_rm != null ? Number(r.jumlah_rm) : ''}" />
+        <p class="muted">Lepas sahkan: stok ubat akan ditambah ikut kuantiti di atas, dan jumlah ini direkod secara auto dalam Akaun Klinik (perbelanjaan — Ubat/Bekalan).</p>
+        <div class="actions">
+          <button type="submit">✅ Sahkan & Rekod Stok</button>
+        </div>
+      </div>
+    </form>
+    <form method="post" action="/admin/pembekalan/${r.id}/tolak" onsubmit="return confirm('Tolak resit ini? Stok TIDAK akan dikemaskini.');">
+      <button type="submit" class="btn-danger">Tolak Resit Ini</button>
+    </form>
+  `;
+  return c.html(page({ title: 'Semak Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/pembekalan/:id/sahkan', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const rows = await db`SELECT p.id, p.status, s.nama_syarikat FROM pembekalan p JOIN supplier s ON s.id = p.supplier_id WHERE p.id = ${id}`;
+  if (rows.length === 0 || (rows[0] as any).status !== 'menunggu') {
+    return c.redirect('/admin/pembekalan');
+  }
+  const namaSyarikat = (rows[0] as any).nama_syarikat as string;
+  const form = await c.req.formData();
+  const bilItem = parseInt(String(form.get('bil_item') || '0'), 10) || 0;
+
+  const itemsDisahkan: any[] = [];
+  let jumlahItemFallback = 0;
+  for (let i = 0; i < bilItem; i++) {
+    const nama = String(form.get(`item_nama_${i}`) || '').trim();
+    if (!nama) continue;
+    const kuantiti = Math.max(0, parseInt(String(form.get(`item_kuantiti_${i}`) || '0'), 10) || 0);
+    const unit = String(form.get(`item_unit_${i}`) || 'biji').trim() || 'biji';
+    const hargaRaw = String(form.get(`item_harga_${i}`) || '').trim();
+    const harga = hargaRaw ? parseFloat(hargaRaw) : null;
+    itemsDisahkan.push({ nama, kuantiti, unit, harga_rm: harga });
+    jumlahItemFallback += harga || 0;
+
+    // Padan nama ubat sedia ada (case-insensitive, tepat) — tambah kuantiti;
+    // jika tiada, daftar ubat baru terus dengan kuantiti ini.
+    const sedia = await db`SELECT id FROM stok_ubat WHERE nama_ubat ILIKE ${nama} LIMIT 1`;
+    if (sedia.length > 0) {
+      await db`UPDATE stok_ubat SET kuantiti = kuantiti + ${kuantiti}, dikemaskini_pada = now() WHERE id = ${(sedia[0] as any).id}`;
+    } else {
+      await db`INSERT INTO stok_ubat (nama_ubat, kuantiti, unit) VALUES (${nama}, ${kuantiti}, ${unit})`;
+    }
+  }
+
+  const jumlahRmRaw = String(form.get('jumlah_rm') || '').trim();
+  const jumlahRm = jumlahRmRaw ? parseFloat(jumlahRmRaw) : (jumlahItemFallback || null);
+
+  if (jumlahRm) {
+    await db`INSERT INTO perbelanjaan (kategori, keterangan, jumlah_rm) VALUES ('ubat_bekalan', ${'Bekalan ubat - ' + namaSyarikat}, ${jumlahRm})`;
+  }
+
+  await db`UPDATE pembekalan SET status = 'disahkan', disahkan_pada = now(), items_json = ${JSON.stringify(itemsDisahkan)}, jumlah_rm = ${jumlahRm} WHERE id = ${id}`;
+  return c.redirect(`/admin/pembekalan/${id}`);
+});
+
+adminRoute.post('/admin/pembekalan/:id/tolak', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  await db`UPDATE pembekalan SET status = 'ditolak' WHERE id = ${id} AND status = 'menunggu'`;
+  return c.redirect('/admin/pembekalan');
 });
 
 // Kehadiran staff — rekod masa masuk/keluar harian. Mana-mana akaun yang
