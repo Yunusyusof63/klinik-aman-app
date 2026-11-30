@@ -245,7 +245,7 @@ giliranRoute.post('/giliran', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
+    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.<br/>Sila tekan butang di bawah.</p>
     ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
     <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/giliran/status/${id}">Pautan status (simpan untuk buka semula)</a></p>
   `;
