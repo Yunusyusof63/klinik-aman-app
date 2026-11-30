@@ -322,11 +322,16 @@ adminRoute.post('/admin/staff/:id/reset', async (c) => {
 adminRoute.get('/admin/doktor', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
-  const senaraiDoktor = await db`SELECT id, nama, no_pendaftaran, aktif FROM doktor ORDER BY dicipta_pada DESC`;
+  const senaraiDoktor = await db`SELECT id, nama, no_pendaftaran, aktif, syif_mula, syif_akhir FROM doktor ORDER BY dicipta_pada DESC`;
+
+  const fmtMasa = (t: string | null) => (t ? String(t).slice(0, 5) : '');
 
   const senarai = senaraiDoktor.map((r: any) => `
     <div class="row">
-      <span>${escapeHtml(r.nama)}${r.no_pendaftaran ? ' &middot; ' + escapeHtml(r.no_pendaftaran) : ''} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}</span>
+      <span>
+        ${escapeHtml(r.nama)}${r.no_pendaftaran ? ' &middot; ' + escapeHtml(r.no_pendaftaran) : ''} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}
+        ${r.syif_mula && r.syif_akhir ? `<br/><span class="muted">Syif: ${fmtMasa(r.syif_mula)} – ${fmtMasa(r.syif_akhir)}</span>` : ''}
+      </span>
       <span>
         <form method="post" action="/admin/doktor/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
           <button type="submit">${r.aktif ? 'Nyahaktifkan' : 'Aktifkan'}</button>
@@ -348,6 +353,11 @@ adminRoute.get('/admin/doktor', async (c) => {
         <input name="nama" required />
         <label>No. Pendaftaran (pilihan)</label>
         <input name="no_pendaftaran" />
+        <label>Waktu Mula Syif (pilihan)</label>
+        <input name="syif_mula" type="time" />
+        <label>Waktu Akhir Syif (pilihan)</label>
+        <input name="syif_akhir" type="time" />
+        <p class="muted">Isi waktu syif supaya sistem boleh cadangkan doktor ini secara automatik bila jana sijil cuti sakit ikut waktu. Kosongkan jika tak perlu.</p>
         <button type="submit">Tambah Doktor</button>
       </form>
     </div>
@@ -364,8 +374,10 @@ adminRoute.post('/admin/doktor', async (c) => {
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
   const no_pendaftaran = String(form.get('no_pendaftaran') || '').trim();
+  const syif_mula = String(form.get('syif_mula') || '').trim() || null;
+  const syif_akhir = String(form.get('syif_akhir') || '').trim() || null;
   if (!nama) return c.redirect('/admin/doktor');
-  await db`INSERT INTO doktor (nama, no_pendaftaran) VALUES (${nama}, ${no_pendaftaran})`;
+  await db`INSERT INTO doktor (nama, no_pendaftaran, syif_mula, syif_akhir) VALUES (${nama}, ${no_pendaftaran}, ${syif_mula}, ${syif_akhir})`;
   return c.redirect('/admin/doktor');
 });
 
@@ -700,12 +712,32 @@ adminRoute.get('/admin/mc/:id', async (c) => {
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
-  const senaraiDoktor = await db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`;
+  const senaraiDoktor = await db`SELECT id, nama, syif_mula, syif_akhir FROM doktor WHERE aktif = true ORDER BY nama ASC`;
+
+  // Cadangkan doktor secara automatik ikut waktu semasa (syif), jika ada ditetapkan.
+  const masaKiniBahagian = new Intl.DateTimeFormat('en-GB', {
+    timeZone: 'Asia/Kuala_Lumpur', hour: '2-digit', minute: '2-digit', hour12: false,
+  }).formatToParts(new Date());
+  const jamKini = parseInt(masaKiniBahagian.find((p) => p.type === 'hour')?.value || '0', 10);
+  const minitKini = parseInt(masaKiniBahagian.find((p) => p.type === 'minute')?.value || '0', 10);
+  const minitSekarang = jamKini * 60 + minitKini;
+  const keMinit = (t: string) => {
+    const [h, m] = t.split(':').map((x) => parseInt(x, 10));
+    return h * 60 + m;
+  };
+  const dalamSyif = (mula: string, akhir: string) => {
+    const a = keMinit(mula);
+    const b = keMinit(akhir);
+    if (a <= b) return minitSekarang >= a && minitSekarang < b;
+    return minitSekarang >= a || minitSekarang < b; // syif merentasi tengah malam
+  };
+  const doktorDicadang = senaraiDoktor.find((d: any) => d.syif_mula && d.syif_akhir && dalamSyif(String(d.syif_mula).slice(0, 5), String(d.syif_akhir).slice(0, 5)));
+
   const pilihanDoktor = senaraiDoktor.length
-    ? `<label>Doktor</label>
+    ? `<label>Doktor${doktorDicadang ? ' <span class="muted">(dicadangkan ikut waktu semasa)</span>' : ''}</label>
        <select name="doktor_id">
-         ${senaraiDoktor.map((d: any) => `<option value="${d.id}">${escapeHtml(d.nama)}</option>`).join('')}
-         <option value="">${escapeHtml(tetapan.nama_doktor)} (lalai — tetapan klinik)</option>
+         ${senaraiDoktor.map((d: any) => `<option value="${d.id}" ${doktorDicadang && (d as any).id === (doktorDicadang as any).id ? 'selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
+         <option value="" ${doktorDicadang ? '' : 'selected'}>${escapeHtml(tetapan.nama_doktor)} (lalai — tetapan klinik)</option>
        </select>`
     : '';
   const body = `
