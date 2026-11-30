@@ -37,8 +37,14 @@ export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string
 
   const instruksi =
     sisi === 'depan'
-      ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Kad ini mungkin turut mencetak alamat di muka depan. Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
-{"nama": "<nama penuh seperti pada kad>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang contoh 900101-10-1234>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
+      ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Susunan teks pada kad biasanya begini, dari atas ke bawah:
+1. Nombor kad pengenalan (12 digit dengan sengkang, cth. 630523-10-6717)
+2. NAMA PENUH individu (baris sendiri, biasanya huruf besar, DI BAWAH nombor kad pengenalan dan DI ATAS alamat)
+3. Alamat (beberapa baris)
+4. Di sebelah gambar/foto: perkataan seperti "WARGANEGARA", "ISLAM"/agama lain, "LELAKI"/"PEREMPUAN" — ini BUKAN nama, JANGAN jadikan medan "nama".
+
+Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"nama": "<nama penuh individu sahaja, TANPA perkataan warganegara/agama/jantina>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
 Jika mana-mana maklumat tidak dapat dibaca dengan jelas atau tidak ada pada kad, biarkan nilai itu sebagai rentetan kosong "".`
       : `Ini ialah gambar bahagian BELAKANG kad pengenalan (MyKad) Malaysia, yang mengandungi alamat. Baca alamat penuh pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
 {"alamat": "<alamat penuh seperti pada kad, gabungkan semua baris alamat dengan koma>"}
