@@ -37,20 +37,10 @@ async function scanIc(sisi, inputId, statusId) {
 
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
-  const tiada = c.req.query('tiada') === '1';
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="muted">${escapeHtml(tetapan.alamat)}</p>
-    <div class="card">
-      <h2>Dah Daftar Hari Ini?</h2>
-      <p class="muted">Masukkan no. telefon yang digunakan semasa daftar tadi — tak perlu isi borang semula.</p>
-      ${tiada ? '<p style="color:#c00000;font-weight:600;">Tiada pendaftaran dijumpai untuk no. telefon tersebut hari ini. Sila daftar baru di bawah.</p>' : ''}
-      <form method="post" action="/giliran/semak">
-        <label>No. Telefon</label>
-        <input name="no_telefon" type="tel" required />
-        <button type="submit">Semak No Giliran Saya</button>
-      </form>
-    </div>
+    <p class="muted" style="text-align:center;">Dah pernah daftar? Guna <b>pautan peribadi</b> yang diberi masa daftar dulu — tak payah isi borang ini lagi.</p>
     <div class="card">
       <h2>Pendaftaran Pantas — Scan IC</h2>
       <p class="muted">Snap gambar MyKad (depan) untuk auto isi nama, no. K/P &amp; alamat. Boleh skip dan isi manual.</p>
@@ -250,22 +240,23 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
   `;
 }
 
-giliranRoute.post('/giliran/semak', async (c) => {
-  const form = await c.req.formData();
-  const no_telefon = String(form.get('no_telefon') || '').trim();
-  const db = sql(c.env);
-  const rows = await db`
-    SELECT id FROM pesakit_giliran
-    WHERE no_telefon = ${no_telefon}
-      AND status = 'menunggu'
-      AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
-    ORDER BY dicipta_pada DESC LIMIT 1
+// Kiraan giliran atomik (bukan COUNT(*) biasa) supaya dua pesakit yang ambil
+// giliran serentak (cth. dalam saat yang sama) tak boleh dapat no. yang sama.
+async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }) {
+  const kaunterRows = await db`
+    INSERT INTO giliran_kaunter (tarikh, seterusnya)
+    VALUES ((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)
+    ON CONFLICT (tarikh) DO UPDATE SET seterusnya = giliran_kaunter.seterusnya + 1
+    RETURNING seterusnya
   `;
-  if (rows.length === 0) {
-    return c.redirect('/giliran?tiada=1');
-  }
-  return c.redirect(`/giliran/status/${rows[0].id}`);
-});
+  const noGiliran = kaunterRows[0].seterusnya as number;
+  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${profil.nama}, ${profil.no_telefon}, ${profil.no_kp}, ${profil.alamat}) RETURNING id`;
+  const id = inserted[0].id as number;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, noGiliran - sedangDilayan);
+  return { id, noGiliran, sedangDilayan, baki };
+}
 
 giliranRoute.post('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
@@ -278,26 +269,103 @@ giliranRoute.post('/giliran', async (c) => {
     return c.redirect('/giliran');
   }
   const db = sql(c.env);
-  // Guna kaunter atomik (bukan COUNT(*) biasa) supaya dua pesakit yang daftar
-  // serentak (cth. dalam saat yang sama) tak boleh dapat no. giliran yang sama.
-  const kaunterRows = await db`
-    INSERT INTO giliran_kaunter (tarikh, seterusnya)
-    VALUES ((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)
-    ON CONFLICT (tarikh) DO UPDATE SET seterusnya = giliran_kaunter.seterusnya + 1
-    RETURNING seterusnya
+  // Pendaftaran (profil) buat sekali sahaja per no. telefon — lawatan akan
+  // datang guna semula profil yang sama, tak payah isi borang lagi.
+  const tokenBaru = crypto.randomUUID();
+  const profilRows = await db`
+    INSERT INTO pesakit_profil (token, nama, no_kp, alamat, no_telefon)
+    VALUES (${tokenBaru}, ${nama}, ${no_kp}, ${alamat}, ${no_telefon})
+    ON CONFLICT (no_telefon) DO UPDATE SET nama = EXCLUDED.nama, no_kp = EXCLUDED.no_kp, alamat = EXCLUDED.alamat
+    RETURNING id, token
   `;
-  const noGiliran = kaunterRows[0].seterusnya as number;
-  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${nama}, ${no_telefon}, ${no_kp}, ${alamat}) RETURNING id`;
-  const id = inserted[0].id;
-  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
-  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, noGiliran - sedangDilayan);
+  const token = profilRows[0].token as string;
+  const profilId = profilRows[0].id as number;
+
+  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat });
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
     ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
-    <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/giliran/status/${id}">Pautan status (simpan untuk buka semula)</a></p>
+    <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/p/${token}">Pautan peribadi anda (simpan untuk lawatan akan datang)</a></p>
+  `;
+  return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
+});
+
+// Pautan peribadi pelanggan (disimpan sekali, guna selama-lamanya). Buka
+// pautan ni tak minta apa-apa — terus kenal pelanggan & papar butang untuk
+// dapatkan no. giliran hari ini (atau terus papar giliran aktif kalau ada).
+giliranRoute.get('/p/:token', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const token = c.req.param('token');
+  const db = sql(c.env);
+  const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
+  if (profilRows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Pautan tidak sah. Sila daftar semula di <a href="/giliran">sini</a>.</p>' }));
+  }
+  const profil = profilRows[0] as any;
+  const aktif = await db`
+    SELECT id, no_giliran, status FROM pesakit_giliran
+    WHERE no_telefon = ${profil.no_telefon}
+      AND status IN ('menunggu', 'dipanggil')
+      AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    ORDER BY dicipta_pada DESC LIMIT 1
+  `;
+
+  let kad: string;
+  if (aktif.length > 0) {
+    const r = aktif[0] as any;
+    const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+    const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+    const baki = Math.max(0, r.no_giliran - sedangDilayan);
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true });
+  } else {
+    kad = `
+      <div class="card" style="text-align:center;">
+        <p>Hai, <b>${escapeHtml(profil.nama)}</b> 👋</p>
+        <p class="muted">Tiada giliran aktif sekarang.</p>
+        <form method="post" action="/p/${token}/ambil">
+          <button type="submit" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
+        </form>
+      </div>
+    `;
+  }
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    ${kad}
+  `;
+  return c.html(page({ title: 'Giliran Saya', appName: tetapan.nama_klinik, body }));
+});
+
+giliranRoute.post('/p/:token/ambil', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const token = c.req.param('token');
+  const db = sql(c.env);
+  const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
+  if (profilRows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Pautan tidak sah. Sila daftar semula di <a href="/giliran">sini</a>.</p>' }));
+  }
+  const profil = profilRows[0] as any;
+  // Langkah selamat — elak nombor berganda kalau butang ditekan dua kali /
+  // dah ada giliran aktif untuk hari ini.
+  const aktif = await db`
+    SELECT id FROM pesakit_giliran
+    WHERE no_telefon = ${profil.no_telefon}
+      AND status IN ('menunggu', 'dipanggil')
+      AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+    LIMIT 1
+  `;
+  if (aktif.length > 0) {
+    return c.redirect(`/p/${token}`);
+  }
+
+  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil);
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(profil.nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
