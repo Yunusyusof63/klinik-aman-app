@@ -109,9 +109,10 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean }): string {
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null }): string {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
   const gated = !!opts.gated;
+  const adaQr = !!opts.qrBayaranUrl;
   return `
     <div class="card" style="text-align:center;">
       ${gated ? `<button id="btn-dapatkan" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>` : ''}
@@ -127,6 +128,16 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       </div>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
     </div>
+    ${adaQr ? `
+    <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
+      <h2 style="margin-top:0;">Bayaran</h2>
+      <p class="muted" id="jumlah-bayaran-wrap" style="display:none;">Jumlah perlu dibayar: <b id="jumlah-bayaran"></b></p>
+      <button type="button" id="btn-bank" style="width:100%;background:#0f5132;color:#fff;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:700;">🏦 Bayar Guna Bank (Papar QR)</button>
+      <div id="wrap-qr" style="display:none;margin-top:14px;">
+        <img src="${escapeHtml(opts.qrBayaranUrl || '')}" alt="QR Bayaran Bank" style="max-width:260px;width:100%;border:1px solid #eee;border-radius:12px;" />
+        <p class="muted" style="margin-top:8px;">Buka aplikasi bank anda &rarr; Scan QR &rarr; Masukkan jumlah bayaran.</p>
+      </div>
+    </div>` : ''}
     <script>
     (function () {
       var id = ${JSON.stringify(String(opts.id))};
@@ -140,10 +151,31 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       var btnDapatkan = document.getElementById('btn-dapatkan');
       var kontenGiliran = document.getElementById('konten-giliran');
       var statusBunyi = document.getElementById('status-bunyi');
+      var kadBayaran = document.getElementById('kad-bayaran');
+      var btnBank = document.getElementById('btn-bank');
+      var wrapQr = document.getElementById('wrap-qr');
+      var jumlahWrap = document.getElementById('jumlah-bayaran-wrap');
+      var jumlahEl = document.getElementById('jumlah-bayaran');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
       var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
+
+      if (btnBank) {
+        btnBank.addEventListener('click', function () {
+          wrapQr.style.display = '';
+          btnBank.style.display = 'none';
+        });
+      }
+      function paparBayaranJikaSelesai(jumlahRm) {
+        if (!kadBayaran) return;
+        kadBayaran.style.display = '';
+        if (jumlahRm !== null && jumlahRm !== undefined) {
+          jumlahWrap.style.display = '';
+          jumlahEl.textContent = 'RM ' + Number(jumlahRm).toFixed(2);
+        }
+      }
+      if (lastStatus === 'selesai') paparBayaranJikaSelesai(null);
 
       function bunyikanLoceng() {
         try {
@@ -180,6 +212,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
         } catch (e) {}
       }
 
+      var cubaanLepasSelesai = 0;
       function kemaskini() {
         fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
           if (data.error) return;
@@ -199,8 +232,16 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
             noSemasaEl.textContent = data.sedang_dilayan || '-';
             bakiEl.textContent = data.baki;
           }
-          if (data.status === 'selesai' && intervalId) {
-            clearInterval(intervalId);
+          if (data.status === 'selesai') {
+            paparBayaranJikaSelesai(data.jumlah_rm);
+            cubaanLepasSelesai++;
+            // Staff mungkin rekod bayaran sekejap lepas tandakan selesai —
+            // terus poll seketika (maks ~10 minit) supaya jumlah muncul bila
+            // staff selesai rekod, bukan terus berhenti serta-merta.
+            var jumlahSudahAda = data.jumlah_rm !== null && data.jumlah_rm !== undefined;
+            if (intervalId && (jumlahSudahAda || cubaanLepasSelesai > 120)) {
+              clearInterval(intervalId);
+            }
           }
         }).catch(function () {});
       }
@@ -296,7 +337,7 @@ giliranRoute.post('/giliran', async (c) => {
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url })}
     <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/p/${token}">Pautan peribadi anda (simpan untuk lawatan akan datang)</a></p>
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
@@ -328,7 +369,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url });
   } else {
     kad = `
       <div class="card" style="text-align:center;">
@@ -375,7 +416,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p style="text-align:center;">Terima kasih, <b>${escapeHtml(profil.nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url })}
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
@@ -393,7 +434,12 @@ giliranRoute.get('/giliran/status/:id/json', async (c) => {
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
-  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki });
+  let jumlahRm: number | null = null;
+  if (r.status === 'selesai') {
+    const bayaranRows = await db`SELECT jumlah_rm FROM bayaran WHERE giliran_id = ${id} ORDER BY dicipta_pada DESC LIMIT 1`;
+    if (bayaranRows.length > 0) jumlahRm = Number((bayaranRows[0] as any).jumlah_rm);
+  }
+  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki, jumlah_rm: jumlahRm });
 });
 
 giliranRoute.get('/giliran/status/:id', async (c) => {
@@ -411,7 +457,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url })}
   `;
   return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });

@@ -1107,7 +1107,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
   const body = `
     <h1>Tetapan Klinik</h1>
     <div class="card">
-      <form method="post" action="/admin/tetapan">
+      <form method="post" action="/admin/tetapan" enctype="multipart/form-data">
         <label>Nama Klinik</label>
         <input name="nama_klinik" value="${escapeHtml(tetapan.nama_klinik)}" required />
         <label>Alamat</label>
@@ -1120,6 +1120,12 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
         <label>URL Logo (pilihan)</label>
         <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
+        <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
+        <p class="muted" style="margin-top:0;">QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.</p>
+        ${tetapan.qr_bayaran_url ? `<img src="${escapeHtml(tetapan.qr_bayaran_url)}" alt="QR Bayaran" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid #eee;border-radius:8px;" />` : ''}
+        <label>${tetapan.qr_bayaran_url ? 'Tukar Gambar QR' : 'Muat Naik Gambar QR'} (pilihan)</label>
+        <input name="qr_bayaran" type="file" accept="image/*" />
+        ${tetapan.qr_bayaran_url ? '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> Padam QR sedia ada</label>' : ''}
         <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
         <p class="muted" style="margin-top:0;">Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).</p>
         <label>Latitud</label>
@@ -1169,6 +1175,32 @@ adminRoute.post('/admin/tetapan', async (c) => {
   const lokasiLat = lokasiLatRaw ? parseFloat(lokasiLatRaw) : null;
   const lokasiLng = lokasiLngRaw ? parseFloat(lokasiLngRaw) : null;
   const radiusMeter = parseInt(String(form.get('radius_meter') || '200'), 10) || 200;
-  await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter} WHERE id = 1`;
+
+  // QR bayaran disimpan terus sebagai data URL (base64) dalam DB — tiada
+  // storan fail (R2) disediakan untuk app ni, dan gambar QR kecil (biasanya
+  // <100KB) jadi ini cukup ringkas untuk pengguna bukan-teknikal muat naik
+  // terus dari telefon tanpa perlu host di tempat lain.
+  const padamQr = form.get('padam_qr') === '1';
+  const failQr = form.get('qr_bayaran') as unknown as File | null;
+  let qrBayaranUrl: string | null | undefined; // undefined = tak diubah
+  if (padamQr) {
+    qrBayaranUrl = null;
+  } else if (failQr && failQr.size > 0) {
+    const buf = await failQr.arrayBuffer();
+    const bytes = new Uint8Array(buf);
+    let binari = '';
+    const saizCebisan = 8192;
+    for (let i = 0; i < bytes.length; i += saizCebisan) {
+      binari += String.fromCharCode(...bytes.subarray(i, i + saizCebisan));
+    }
+    const base64 = btoa(binari);
+    qrBayaranUrl = `data:${failQr.type || 'image/png'};base64,${base64}`;
+  }
+
+  if (qrBayaranUrl !== undefined) {
+    await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter}, qr_bayaran_url = ${qrBayaranUrl} WHERE id = 1`;
+  } else {
+    await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter} WHERE id = 1`;
+  }
   return c.redirect('/admin/tetapan');
 });
