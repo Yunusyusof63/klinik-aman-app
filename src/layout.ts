@@ -33,7 +33,7 @@ export function baseStyles(): string {
     th, td { text-align:left; padding:8px 6px; border-bottom:1px solid #eee; }
     a { color:#0f5132; }
     .top-link { font-size:1.05rem; white-space:nowrap; overflow-x:auto; -webkit-overflow-scrolling:touch; display:block; padding-bottom:6px; }
-    .top-link a { margin:0 2px; }
+    .top-link a { margin:0 2px; text-decoration:none; background:#cdeeda; color:#0f5132; padding:4px 10px; border-radius:8px; display:inline-block; }
     .badge { display:inline-block; padding:2px 10px; border-radius:20px; font-size:.78rem; font-weight:600; }
     .badge-menunggu { background:#fff3cd; color:#856404; }
     .badge-dipanggil { background:#cfe2ff; color:#084298; }
