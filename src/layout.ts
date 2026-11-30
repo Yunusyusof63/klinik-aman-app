@@ -87,6 +87,27 @@ export function baseStyles(): string {
     .dark-card .btn-secondary:hover { background:rgba(255,255,255,.18); }
     .dark-card form > button:not(.btn-secondary), .dark-card > button:not(.btn-secondary) { background:var(--gold); color:var(--brand-dark); }
     .dark-card form > button:not(.btn-secondary):hover, .dark-card > button:not(.btn-secondary):hover { background:#C9971F; }
+
+    /* Tiket giliran pelanggan — gaya "boarding pass" (header jenama + bar
+       statistik berlubang + nombor giliran besar) */
+    .tiket { background:var(--surface); border-radius:20px; overflow:hidden; margin-bottom:14px; box-shadow:0 14px 34px rgba(6,61,46,.2); }
+    .tiket-header { background:linear-gradient(135deg, var(--teal) 0%, var(--brand-dark) 100%); color:#fff; padding:20px 20px 34px; }
+    .tiket-klinik-row { display:flex; align-items:center; gap:11px; }
+    .tiket-avatar { flex:none; width:42px; height:42px; border-radius:13px; background:rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:1.15rem; }
+    .tiket-klinik-nama { font-size:1.02rem; font-weight:800; margin:0; }
+    .tiket-klinik-alamat { font-size:.78rem; color:rgba(255,255,255,.72); margin:2px 0 0; }
+    .tiket-stats { display:flex; background:var(--surface); border-radius:16px; margin:-20px 14px 0; padding:14px 4px; position:relative; box-shadow:0 2px 12px rgba(0,0,0,.06); z-index:2; }
+    .tiket-stats::before, .tiket-stats::after { content:''; position:absolute; top:50%; transform:translateY(-50%); width:16px; height:16px; border-radius:50%; background:var(--bg); }
+    .tiket-stats::before { left:-8px; }
+    .tiket-stats::after { right:-8px; }
+    .tiket-stat { flex:1; text-align:center; padding:0 4px; min-width:0; }
+    .tiket-stat:not(:last-child) { border-right:1px dashed var(--line); }
+    .tiket-stat-value { font-size:.98rem; font-weight:800; color:var(--ink); line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .tiket-stat-label { font-size:.62rem; color:var(--muted); margin-top:3px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+    .tiket-number-section { padding:26px 20px 24px; text-align:center; }
+    .tiket-number-label { font-size:.82rem; color:var(--muted); margin:0 0 2px; font-weight:600; }
+    .tiket-cta { background:var(--teal); color:#fff; }
+    .tiket-cta:hover { background:#084450; }
   </style>`;
 }
 

@@ -74,9 +74,19 @@ async function scanIc(sisi, inputId, statusId) {
 
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="muted">${escapeHtml(tetapan.alamat)}</p>
+    <div class="tiket" style="box-shadow:0 10px 26px rgba(6,61,46,.14);">
+      <div class="tiket-header" style="padding:20px 20px 20px;">
+        <div class="tiket-klinik-row">
+          <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+          <div>
+            <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
+            <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || 'Giliran Digital')}</p>
+          </div>
+        </div>
+      </div>
+    </div>
     <p class="muted" style="text-align:center;">Dah pernah daftar? Guna <b>pautan peribadi</b> yang diberi masa daftar dulu — tak payah isi borang ini lagi.</p>
     <div class="card">
       <h2>Pendaftaran Pantas — Scan IC</h2>
@@ -144,26 +154,54 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null }): string {
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null }): string {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
   const gated = !!opts.gated;
   const adaQr = !!opts.qrBayaranUrl;
+  const huruf = (opts.namaKlinik || 'K').trim().charAt(0).toUpperCase() || 'K';
   return `
-    <div class="card" style="text-align:center;">
-      ${gated ? `<button id="btn-dapatkan" style="width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>` : ''}
-      <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
-        <p class="muted">Nombor giliran anda</p>
-        <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
-        <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
-        <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-        <button id="btn-aktif-bunyi" style="margin-top:16px;width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;">
-          <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
-          <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
-        </button>
+    <div class="tiket">
+      <div class="tiket-header">
+        <div class="tiket-klinik-row">
+          <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+          <div>
+            <p class="tiket-klinik-nama">${escapeHtml(opts.namaKlinik)}</p>
+            <p class="tiket-klinik-alamat">${escapeHtml(opts.alamat || 'Giliran Digital')}</p>
+          </div>
+        </div>
       </div>
-      <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
-      <p id="amaran-awal" style="margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
+      ${gated ? `<div class="tiket-number-section" style="padding-top:26px;">
+        <button id="btn-dapatkan" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.1rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>
+      </div>` : ''}
+      <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
+        <div class="tiket-stats">
+          <div class="tiket-stat">
+            <div class="tiket-stat-value"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></div>
+            <div class="tiket-stat-label">Status</div>
+          </div>
+          <div id="baki-wrap" style="display:${opts.status === 'menunggu' ? 'contents' : 'none'};">
+            <div class="tiket-stat">
+              <div class="tiket-stat-value" id="no-semasa">${opts.sedangDilayan || '-'}</div>
+              <div class="tiket-stat-label">Sedang Dilayan</div>
+            </div>
+            <div class="tiket-stat">
+              <div class="tiket-stat-value" id="baki">${opts.baki}</div>
+              <div class="tiket-stat-label">Baki Sebelum Anda</div>
+            </div>
+          </div>
+        </div>
+        <div class="tiket-number-section">
+          <p class="tiket-number-label">Nombor Giliran Anda</p>
+          <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
+          <button id="btn-aktif-bunyi" class="tiket-cta" style="margin-top:16px;width:100%;border:none;border-radius:14px;padding:18px;">
+            <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
+            <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
+          </button>
+        </div>
+      </div>
     </div>
+    <p class="muted" id="status-bunyi" style="text-align:center;margin-top:10px;"></p>
+    <p id="amaran-awal" style="text-align:center;margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
     ${adaQr ? `
     <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
       <h2 style="margin-top:0;">Bayaran</h2>
@@ -406,9 +444,8 @@ giliranRoute.post('/giliran', async (c) => {
   const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat }, jangkaanTibaMinit);
 
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url })}
+    <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
     <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/p/${token}">Pautan peribadi anda (simpan untuk lawatan akan datang)</a></p>
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
@@ -440,29 +477,40 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat });
   } else {
+    const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
-      <div class="card" style="text-align:center;">
-        <p>Hai, <b>${escapeHtml(profil.nama)}</b> 👋</p>
-        <p class="muted">Tiada giliran aktif sekarang.</p>
-        <form method="post" action="/p/${token}/ambil">
-          <label style="text-align:left;">Jangkaan sampai klinik (pilihan)</label>
-          <select name="jangkaan_tiba_minit">
-            <option value="">Sudah berada di klinik / tidak pasti</option>
-            <option value="15">&asymp;15 minit lagi</option>
-            <option value="30">&asymp;30 minit lagi</option>
-            <option value="45">&asymp;45 minit lagi</option>
-            <option value="60">&asymp;1 jam lagi</option>
-          </select>
-          <button type="submit" style="width:100%;background:var(--brand-pale);color:var(--brand-dark);border:2px solid var(--brand);border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
-        </form>
+      <div class="tiket">
+        <div class="tiket-header">
+          <div class="tiket-klinik-row">
+            <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+            <div>
+              <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
+              <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || 'Giliran Digital')}</p>
+            </div>
+          </div>
+        </div>
+        <div class="tiket-number-section">
+          <p style="margin:0 0 4px;">Hai, <b>${escapeHtml(profil.nama)}</b> 👋</p>
+          <p class="muted" style="margin:0 0 16px;">Tiada giliran aktif sekarang.</p>
+          <form method="post" action="/p/${token}/ambil">
+            <label style="text-align:left;">Jangkaan sampai klinik (pilihan)</label>
+            <select name="jangkaan_tiba_minit">
+              <option value="">Sudah berada di klinik / tidak pasti</option>
+              <option value="15">&asymp;15 minit lagi</option>
+              <option value="30">&asymp;30 minit lagi</option>
+              <option value="45">&asymp;45 minit lagi</option>
+              <option value="60">&asymp;1 jam lagi</option>
+            </select>
+            <button type="submit" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
+          </form>
+        </div>
       </div>
     `;
   }
 
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     ${kad}
   `;
   return c.html(page({ title: 'Giliran Saya', appName: tetapan.nama_klinik, body }));
@@ -496,9 +544,8 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
 
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(profil.nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url })}
+    <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(profil.nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
@@ -538,8 +585,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
   `;
   return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });
