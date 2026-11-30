@@ -99,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a></p>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
@@ -372,6 +372,87 @@ adminRoute.post('/admin/doktor/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM doktor WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/doktor');
+});
+
+adminRoute.get('/admin/ubat', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const q = (c.req.query('q') || '').trim();
+  const senaraiUbat = q
+    ? await db`SELECT id, nama_ubat, kuantiti, unit, nota FROM stok_ubat WHERE nama_ubat ILIKE ${'%' + q + '%'} ORDER BY nama_ubat ASC`
+    : await db`SELECT id, nama_ubat, kuantiti, unit, nota FROM stok_ubat ORDER BY nama_ubat ASC`;
+
+  const senarai = senaraiUbat.map((r: any) => `
+    <div class="row">
+      <span>
+        <b>${escapeHtml(r.nama_ubat)}</b> &middot; ${r.kuantiti} ${escapeHtml(r.unit)}
+        ${r.nota ? `<br/><span class="muted">${escapeHtml(r.nota)}</span>` : ''}
+      </span>
+      <span>
+        <form method="post" action="/admin/ubat/${r.id}/kemaskini" style="display:inline-flex;gap:6px;align-items:center;">
+          <input name="kuantiti" type="number" value="${r.kuantiti}" style="width:80px;" required />
+          <button type="submit">Kemaskini</button>
+        </form>
+        <form method="post" action="/admin/ubat/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_ubat)}?');">
+          <button type="submit">Padam</button>
+        </form>
+      </span>
+    </div>
+  `).join('') || '<p class="muted">Tiada ubat didaftarkan lagi.</p>';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <div class="card">
+      <h2>Tambah Ubat</h2>
+      <form method="post" action="/admin/ubat">
+        <label>Nama Ubat</label>
+        <input name="nama_ubat" required />
+        <label>Kuantiti</label>
+        <input name="kuantiti" type="number" min="0" value="0" required />
+        <label>Unit (cth: biji, botol, tiub)</label>
+        <input name="unit" value="biji" />
+        <label>Nota (pilihan)</label>
+        <input name="nota" />
+        <button type="submit">Tambah Ubat</button>
+      </form>
+    </div>
+    <div class="card">
+      <h2>Senarai Stok Ubat</h2>
+      <form method="get" action="/admin/ubat" style="margin-bottom:12px;">
+        <input name="q" placeholder="Cari nama ubat..." value="${escapeHtml(q)}" />
+        <button type="submit">Cari</button>
+      </form>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Stok Ubat', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/ubat', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const nama_ubat = String(form.get('nama_ubat') || '').trim();
+  const kuantiti = parseInt(String(form.get('kuantiti') || '0'), 10) || 0;
+  const unit = String(form.get('unit') || 'biji').trim() || 'biji';
+  const nota = String(form.get('nota') || '').trim();
+  if (!nama_ubat) return c.redirect('/admin/ubat');
+  await db`INSERT INTO stok_ubat (nama_ubat, kuantiti, unit, nota) VALUES (${nama_ubat}, ${kuantiti}, ${unit}, ${nota})`;
+  return c.redirect('/admin/ubat');
+});
+
+adminRoute.post('/admin/ubat/:id/kemaskini', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const kuantiti = parseInt(String(form.get('kuantiti') || '0'), 10) || 0;
+  await db`UPDATE stok_ubat SET kuantiti = ${kuantiti}, dikemaskini_pada = now() WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/ubat');
+});
+
+adminRoute.post('/admin/ubat/:id/padam', async (c) => {
+  const db = sql(c.env);
+  await db`DELETE FROM stok_ubat WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/ubat');
 });
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {
