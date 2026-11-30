@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
-import { page } from '../layout';
+import { page, escapeHtml } from '../layout';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
 
@@ -27,7 +27,7 @@ paparanRoute.get('/paparan', async (c) => {
   const menungguAwal = menunggu[0].n as number;
 
   const body = `
-    <h1 style="text-align:center;">${tetapan.nama_klinik}</h1>
+    <h1 style="text-align:center;">${escapeHtml(tetapan.nama_klinik)}</h1>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor Sedang Dilayan</p>
       <div class="queue-number" id="no-semasa" style="font-size:6rem;">${nomborAwal ?? '-'}</div>

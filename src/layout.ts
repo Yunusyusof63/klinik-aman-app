@@ -1,3 +1,16 @@
+// Elak XSS: data yang disimpan dari input orang awam (cth. nama pesakit semasa
+// pendaftaran giliran) mesti di-escape sebelum disuntik ke dalam HTML, terutama
+// di skrin Admin (sesi log masuk) supaya pendaftar jahat tak boleh jalankan
+// skrip dalam sesi admin.
+export function escapeHtml(value: unknown): string {
+  return String(value ?? '')
+    .replace(/&/g, '&amp;')
+    .replace(/</g, '&lt;')
+    .replace(/>/g, '&gt;')
+    .replace(/"/g, '&quot;')
+    .replace(/'/g, '&#39;');
+}
+
 export function baseStyles(): string {
   return `
   <style>
@@ -33,7 +46,7 @@ export function page(opts: { title: string; appName: string; body: string; refre
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<title>${opts.title} — ${opts.appName}</title>
+<title>${escapeHtml(opts.title)} — ${escapeHtml(opts.appName)}</title>
 ${opts.refresh ? `<meta http-equiv="refresh" content="${opts.refresh}" />` : ''}
 ${baseStyles()}
 </head>

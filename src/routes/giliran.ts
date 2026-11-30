@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
-import { page } from '../layout';
+import { page, escapeHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
@@ -38,8 +38,8 @@ async function scanIc(sisi, inputId, statusId) {
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
   const body = `
-    <h1>${tetapan.nama_klinik}</h1>
-    <p class="muted">${tetapan.alamat}</p>
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="muted">${escapeHtml(tetapan.alamat)}</p>
     <div class="card">
       <h2>Pendaftaran Pantas — Scan IC</h2>
       <p class="muted">Snap gambar MyKad (depan) untuk auto isi nama, no. K/P &amp; alamat. Boleh skip dan isi manual.</p>
@@ -96,17 +96,24 @@ giliranRoute.post('/giliran', async (c) => {
     return c.redirect('/giliran');
   }
   const db = sql(c.env);
-  const countRows = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
-  const noGiliran = (countRows[0].n as number) + 1;
+  // Guna kaunter atomik (bukan COUNT(*) biasa) supaya dua pesakit yang daftar
+  // serentak (cth. dalam saat yang sama) tak boleh dapat no. giliran yang sama.
+  const kaunterRows = await db`
+    INSERT INTO giliran_kaunter (tarikh, seterusnya)
+    VALUES ((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)
+    ON CONFLICT (tarikh) DO UPDATE SET seterusnya = giliran_kaunter.seterusnya + 1
+    RETURNING seterusnya
+  `;
+  const noGiliran = kaunterRows[0].seterusnya as number;
   const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${nama}, ${no_telefon}, ${no_kp}, ${alamat}) RETURNING id`;
   const id = inserted[0].id;
 
   const body = `
-    <h1>${tetapan.nama_klinik}</h1>
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor giliran anda</p>
       <div class="queue-number">${noGiliran}</div>
-      <p>Terima kasih, <b>${nama}</b>. Sila tunggu nombor anda dipanggil.</p>
+      <p>Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil.</p>
       <a class="btn" href="/giliran/status/${id}">Semak Status Giliran</a><br/>
       <a class="btn btn-secondary" href="/paparan" style="margin-top:8px;">Lihat Paparan Giliran</a>
     </div>
@@ -129,7 +136,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
 
   const body = `
-    <h1>${tetapan.nama_klinik}</h1>
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor giliran anda</p>
       <div class="queue-number">${r.no_giliran}</div>

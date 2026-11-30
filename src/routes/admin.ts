@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
-import { page } from '../layout';
+import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, createSession, isValidSession, getCookie, setCookie, clearCookie } from '../auth';
 import { buatResitPdf, buatSijilMcPdf } from '../pdf';
 
@@ -70,13 +70,13 @@ adminRoute.get('/admin', async (c) => {
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
-      <span>#${r.no_giliran} — ${r.nama}<br/><span class="muted">${r.no_telefon}${r.no_kp ? ' &middot; ' + r.no_kp : ''}</span></span>
+      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
       <form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>
     </div>
   `).join('') || '<p class="muted">Tiada pesakit menunggu.</p>';
 
   const body = `
-    <h1>${tetapan.nama_klinik}</h1>
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
@@ -118,7 +118,7 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const body = `
     <h1>Rekod Bayaran</h1>
     <div class="card">
-      <p><b>${nama}</b></p>
+      <p><b>${escapeHtml(nama)}</b></p>
       <form method="post" action="/admin/bayaran/${id}">
         <label>Jumlah (RM)</label>
         <input name="jumlah_rm" type="number" step="0.01" min="0" required />
@@ -172,9 +172,9 @@ adminRoute.get('/admin/mc/:id', async (c) => {
     <div class="card">
       <form method="post" action="/admin/mc/${id}">
         <label>Nama Pesakit</label>
-        <input name="nama_pesakit" value="${nama}" required />
+        <input name="nama_pesakit" value="${escapeHtml(nama)}" required />
         <label>No. Kad Pengenalan (pilihan)</label>
-        <input name="no_kp" value="${noKpSedia}" />
+        <input name="no_kp" value="${escapeHtml(noKpSedia)}" />
         <label>Tarikh Mula Cuti</label>
         <input name="tarikh_mula" type="date" value="${hariIni}" required />
         <label>Bilangan Hari</label>
@@ -233,17 +233,17 @@ adminRoute.get('/admin/tetapan', async (c) => {
     <div class="card">
       <form method="post" action="/admin/tetapan">
         <label>Nama Klinik</label>
-        <input name="nama_klinik" value="${tetapan.nama_klinik}" required />
+        <input name="nama_klinik" value="${escapeHtml(tetapan.nama_klinik)}" required />
         <label>Alamat</label>
-        <textarea name="alamat" rows="2" required>${tetapan.alamat}</textarea>
+        <textarea name="alamat" rows="2" required>${escapeHtml(tetapan.alamat)}</textarea>
         <label>No. Telefon</label>
-        <input name="no_telefon" value="${tetapan.no_telefon}" />
+        <input name="no_telefon" value="${escapeHtml(tetapan.no_telefon)}" />
         <label>Nama Doktor</label>
-        <input name="nama_doktor" value="${tetapan.nama_doktor}" />
+        <input name="nama_doktor" value="${escapeHtml(tetapan.nama_doktor)}" />
         <label>No. Pendaftaran Klinik</label>
-        <input name="no_pendaftaran_klinik" value="${tetapan.no_pendaftaran_klinik}" />
+        <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
         <label>URL Logo (pilihan)</label>
-        <input name="logo_url" value="${tetapan.logo_url}" />
+        <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
         <button type="submit">Simpan</button>
       </form>
     </div>
