@@ -106,8 +106,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
       <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
       <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-      <p class="muted" id="status-bunyi" style="margin-top:10px;">Bunyi pemberitahuan sedang diaktifkan...</p>
-      <button id="btn-aktif-bunyi" style="margin-top:4px;background:#6c757d;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-size:.85rem;">🔔 Tiada bunyi? Tekan sini</button>
+      <button id="btn-aktif-bunyi" style="margin-top:16px;background:#0f5132;color:#fff;border:none;padding:16px 28px;border-radius:12px;font-size:1.15rem;font-weight:700;width:100%;">✅ Sahkan No Giliran ${opts.noGiliran}</button>
+      <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
     </div>
     <script>
     (function () {
@@ -194,15 +194,23 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
           ujian.volume = 0;
           window.speechSynthesis.speak(ujian);
         } catch (e) {}
-        if (papar) statusBunyi.textContent = 'Bunyi pemberitahuan dah aktif. Sila biarkan skrin ini terbuka sehingga giliran anda.';
+        if (papar) {
+          statusBunyi.textContent = 'Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.';
+          btnAktif.disabled = true;
+          btnAktif.style.opacity = '0.6';
+        }
         if (intervalId) clearInterval(intervalId);
         kemaskini();
         intervalId = setInterval(kemaskini, 5000);
       }
 
-      // Cuba aktifkan automatik serta-merta (berjaya pada kebanyakan Android/Chrome
-      // sebab muka surat ni dibuka hasil tap pengguna pada langkah sebelum ini).
-      aktifkanBunyi(true);
+      // Cuba aktifkan automatik serta-merta (senyap, tanpa papar mesej) —
+      // berjaya pada kebanyakan Android/Chrome sebab muka surat ni dibuka
+      // hasil tap pengguna pada langkah sebelum ini. Butang "Sahkan No
+      // Giliran" tetap ada untuk pesakit tekan (tindakan semula jadi lepas
+      // daftar), dan tap itu sekali gus pastikan bunyi aktif walaupun pada
+      // pelayar yang sekat bunyi automatik (cth. Safari iPhone).
+      aktifkanBunyi(false);
       btnAktif.addEventListener('click', function () { aktifkanBunyi(true); });
     })();
     </script>
