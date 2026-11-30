@@ -28,8 +28,6 @@ paparanRoute.get('/paparan', async (c) => {
 
   const body = `
     <h1 style="text-align:center;">${tetapan.nama_klinik}</h1>
-    <!-- BUILD-MARKER-9f3x -->
-    <p style="text-align:center;font-size:10px;color:#ccc;">build 9f3x</p>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor Sedang Dilayan</p>
       <div class="queue-number" id="no-semasa" style="font-size:6rem;">${nomborAwal ?? '-'}</div>
