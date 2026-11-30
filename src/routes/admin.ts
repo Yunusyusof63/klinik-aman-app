@@ -1,0 +1,266 @@
+import { Hono } from 'hono';
+import type { Env } from '../db';
+import { sql, getTetapan } from '../db';
+import { page } from '../layout';
+import { verifyAdminPassword, createSession, isValidSession, getCookie, setCookie, clearCookie } from '../auth';
+import { buatResitPdf, buatSijilMcPdf } from '../pdf';
+
+export const adminRoute = new Hono<{ Bindings: Env }>();
+
+async function requireAuth(c: any, next: any) {
+  const token = getCookie(c, 'admin_sesi');
+  const ok = await isValidSession(c.env, token);
+  if (!ok) return c.redirect('/admin/login');
+  await next();
+}
+
+adminRoute.get('/admin/login', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const body = `
+    <h1>Log Masuk Admin</h1>
+    <div class="card">
+      <form method="post" action="/admin/login">
+        <label>Kata Laluan</label>
+        <input name="kata_laluan" type="password" required />
+        <button type="submit">Log Masuk</button>
+      </form>
+    </div>
+  `;
+  return c.html(page({ title: 'Log Masuk Admin', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/login', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const form = await c.req.formData();
+  const kataLaluan = String(form.get('kata_laluan') || '');
+  const ok = await verifyAdminPassword(c.env, kataLaluan);
+  if (!ok) {
+    const body = `
+      <h1>Log Masuk Admin</h1>
+      <div class="card">
+        <p style="color:#b02a37;">Kata laluan salah. Sila cuba lagi.</p>
+        <form method="post" action="/admin/login">
+          <label>Kata Laluan</label>
+          <input name="kata_laluan" type="password" required />
+          <button type="submit">Log Masuk</button>
+        </form>
+      </div>
+    `;
+    return c.html(page({ title: 'Log Masuk Admin', appName: tetapan.nama_klinik, body }));
+  }
+  const token = await createSession(c.env);
+  c.header('Set-Cookie', setCookie('admin_sesi', token));
+  return c.redirect('/admin');
+});
+
+adminRoute.get('/admin/logout', async (c) => {
+  c.header('Set-Cookie', clearCookie('admin_sesi'));
+  return c.redirect('/admin/login');
+});
+
+adminRoute.use('/admin', requireAuth);
+adminRoute.use('/admin/*', requireAuth);
+
+adminRoute.get('/admin', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY no_giliran ASC`;
+  const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedang = dipanggil[0] as any;
+
+  const senarai = menunggu.map((r: any) => `
+    <div class="row">
+      <span>#${r.no_giliran} — ${r.nama}<br/><span class="muted">${r.no_telefon}${r.no_kp ? ' &middot; ' + r.no_kp : ''}</span></span>
+      <form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>
+    </div>
+  `).join('') || '<p class="muted">Tiada pesakit menunggu.</p>';
+
+  const body = `
+    <h1>${tetapan.nama_klinik}</h1>
+    <p class="top-link"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a></p>
+    <div class="card">
+      <h2>Sedang Dilayan</h2>
+      <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
+      ${sedang ? `
+        <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
+        <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
+        <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
+      ` : ''}
+    </div>
+    <div class="card">
+      <h2>Senarai Menunggu (${menunggu.length})</h2>
+      ${senarai}
+    </div>
+  `;
+  return c.html(page({ title: 'Admin', appName: tetapan.nama_klinik, body, refresh: 20 }));
+});
+
+adminRoute.post('/admin/panggil/:id', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  await db`UPDATE pesakit_giliran SET status = 'dipanggil', dipanggil_pada = now() WHERE id = ${id}`;
+  return c.redirect('/admin');
+});
+
+adminRoute.post('/admin/selesai/:id', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  await db`UPDATE pesakit_giliran SET status = 'selesai', selesai_pada = now() WHERE id = ${id}`;
+  return c.redirect('/admin');
+});
+
+adminRoute.get('/admin/bayaran/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const rows = await db`SELECT nama FROM pesakit_giliran WHERE id = ${id}`;
+  const nama = rows[0] ? (rows[0] as any).nama : '';
+  const body = `
+    <h1>Rekod Bayaran</h1>
+    <div class="card">
+      <p><b>${nama}</b></p>
+      <form method="post" action="/admin/bayaran/${id}">
+        <label>Jumlah (RM)</label>
+        <input name="jumlah_rm" type="number" step="0.01" min="0" required />
+        <label>Kaedah Bayaran</label>
+        <select name="kaedah">
+          <option value="tunai">Tunai</option>
+          <option value="online banking">Online Banking</option>
+          <option value="kad">Kad</option>
+          <option value="e-wallet">E-Wallet</option>
+        </select>
+        <button type="submit">Jana Resit</button>
+      </form>
+    </div>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+  `;
+  return c.html(page({ title: 'Rekod Bayaran', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/bayaran/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const form = await c.req.formData();
+  const jumlahRm = parseFloat(String(form.get('jumlah_rm') || '0'));
+  const kaedah = String(form.get('kaedah') || 'tunai');
+  const rows = await db`SELECT nama FROM pesakit_giliran WHERE id = ${id}`;
+  const nama = rows[0] ? (rows[0] as any).nama : '';
+  const noResit = 'RST' + Date.now();
+  await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
+
+  const tarikh = new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const pdfBytes = await buatResitPdf({ tetapan, noResit, nama, jumlahRm, kaedah, tarikh });
+  return new Response(pdfBytes, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="resit-${noResit}.pdf"`,
+    },
+  });
+});
+
+adminRoute.get('/admin/mc/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
+  const nama = rows[0] ? (rows[0] as any).nama : '';
+  const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
+  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const body = `
+    <h1>Jana Sijil Cuti Sakit</h1>
+    <div class="card">
+      <form method="post" action="/admin/mc/${id}">
+        <label>Nama Pesakit</label>
+        <input name="nama_pesakit" value="${nama}" required />
+        <label>No. Kad Pengenalan (pilihan)</label>
+        <input name="no_kp" value="${noKpSedia}" />
+        <label>Tarikh Mula Cuti</label>
+        <input name="tarikh_mula" type="date" value="${hariIni}" required />
+        <label>Bilangan Hari</label>
+        <input name="bilangan_hari" type="number" min="1" value="1" required />
+        <label>Catatan (pilihan)</label>
+        <textarea name="catatan" rows="2"></textarea>
+        <button type="submit">Jana Sijil (PDF)</button>
+      </form>
+    </div>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+  `;
+  return c.html(page({ title: 'Sijil Cuti Sakit', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/mc/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const form = await c.req.formData();
+  const namaPesakit = String(form.get('nama_pesakit') || '');
+  const noKp = String(form.get('no_kp') || '');
+  const tarikhMula = String(form.get('tarikh_mula') || '');
+  const bilanganHari = parseInt(String(form.get('bilangan_hari') || '1'), 10);
+  const catatan = String(form.get('catatan') || '');
+
+  const mulaDate = new Date(tarikhMula + 'T00:00:00');
+  const akhirDate = new Date(mulaDate);
+  akhirDate.setDate(akhirDate.getDate() + bilanganHari - 1);
+  const fmt = (d: Date) => new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(d);
+
+  await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${tetapan.nama_doktor})`;
+
+  const pdfBytes = await buatSijilMcPdf({
+    tetapan,
+    namaPesakit,
+    noKp,
+    tarikhMula: fmt(mulaDate),
+    tarikhAkhir: fmt(akhirDate),
+    bilanganHari,
+    catatan,
+    namaDoktor: tetapan.nama_doktor,
+    tarikhCetak: fmt(new Date()),
+  });
+  return new Response(pdfBytes, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="sijil-mc-${id}.pdf"`,
+    },
+  });
+});
+
+adminRoute.get('/admin/tetapan', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const body = `
+    <h1>Tetapan Klinik</h1>
+    <div class="card">
+      <form method="post" action="/admin/tetapan">
+        <label>Nama Klinik</label>
+        <input name="nama_klinik" value="${tetapan.nama_klinik}" required />
+        <label>Alamat</label>
+        <textarea name="alamat" rows="2" required>${tetapan.alamat}</textarea>
+        <label>No. Telefon</label>
+        <input name="no_telefon" value="${tetapan.no_telefon}" />
+        <label>Nama Doktor</label>
+        <input name="nama_doktor" value="${tetapan.nama_doktor}" />
+        <label>No. Pendaftaran Klinik</label>
+        <input name="no_pendaftaran_klinik" value="${tetapan.no_pendaftaran_klinik}" />
+        <label>URL Logo (pilihan)</label>
+        <input name="logo_url" value="${tetapan.logo_url}" />
+        <button type="submit">Simpan</button>
+      </form>
+    </div>
+    <p class="top-link"><a href="/admin">Kembali</a></p>
+  `;
+  return c.html(page({ title: 'Tetapan Klinik', appName: tetapan.nama_klinik, body }));
+});
+
+adminRoute.post('/admin/tetapan', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const nama_klinik = String(form.get('nama_klinik') || '');
+  const alamat = String(form.get('alamat') || '');
+  const no_telefon = String(form.get('no_telefon') || '');
+  const nama_doktor = String(form.get('nama_doktor') || '');
+  const no_pendaftaran_klinik = String(form.get('no_pendaftaran_klinik') || '');
+  const logo_url = String(form.get('logo_url') || '');
+  await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url} WHERE id = 1`;
+  return c.redirect('/admin/tetapan');
+});

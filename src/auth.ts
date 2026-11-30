@@ -1,0 +1,64 @@
+import type { Context } from 'hono';
+import { sql } from './db';
+import type { Env } from './db';
+
+function hexToBytes(hex: string): Uint8Array {
+  const bytes = new Uint8Array(hex.length / 2);
+  for (let i = 0; i < bytes.length; i++) {
+    bytes[i] = parseInt(hex.substr(i * 2, 2), 16);
+  }
+  return bytes;
+}
+
+async function pbkdf2Hex(password: string, saltHex: string): Promise<string> {
+  const enc = new TextEncoder();
+  const keyMaterial = await crypto.subtle.importKey('raw', enc.encode(password), 'PBKDF2', false, ['deriveBits']);
+  const bits = await crypto.subtle.deriveBits(
+    { name: 'PBKDF2', salt: hexToBytes(saltHex), iterations: 100000, hash: 'SHA-256' },
+    keyMaterial,
+    256
+  );
+  return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
+}
+
+export async function verifyAdminPassword(env: Env, password: string): Promise<boolean> {
+  const db = sql(env);
+  const rows = await db`SELECT kata_laluan_hash FROM admin_klinik ORDER BY id DESC LIMIT 1`;
+  if (rows.length === 0) return false;
+  const [saltHex, hashHex] = (rows[0].kata_laluan_hash as string).split(':');
+  const computed = await pbkdf2Hex(password, saltHex);
+  return computed === hashHex;
+}
+
+export async function createSession(env: Env): Promise<string> {
+  const token = crypto.randomUUID() + crypto.randomUUID();
+  const db = sql(env);
+  await db`INSERT INTO admin_sesi (token) VALUES (${token})`;
+  return token;
+}
+
+export async function isValidSession(env: Env, token: string | undefined): Promise<boolean> {
+  if (!token) return false;
+  const db = sql(env);
+  const rows = await db`SELECT 1 FROM admin_sesi WHERE token = ${token} AND dicipta_pada > now() - interval '30 days'`;
+  return rows.length > 0;
+}
+
+export function getCookie(c: Context, name: string): string | undefined {
+  const header = c.req.header('Cookie');
+  if (!header) return undefined;
+  const parts = header.split(';').map((p) => p.trim());
+  for (const p of parts) {
+    const [k, ...v] = p.split('=');
+    if (k === name) return decodeURIComponent(v.join('='));
+  }
+  return undefined;
+}
+
+export function setCookie(name: string, value: string, maxAgeDays = 30): string {
+  return `${name}=${encodeURIComponent(value)}; Path=/; Max-Age=${maxAgeDays * 86400}; HttpOnly; Secure; SameSite=Lax`;
+}
+
+export function clearCookie(name: string): string {
+  return `${name}=; Path=/; Max-Age=0; HttpOnly; Secure; SameSite=Lax`;
+}

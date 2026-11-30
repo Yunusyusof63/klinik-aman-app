@@ -1,0 +1,66 @@
+import type { Env } from './db';
+
+export type IcData = {
+  nama: string;
+  no_kp: string;
+  alamat: string;
+};
+
+function arrayBufferToBase64(buf: ArrayBuffer): string {
+  const bytes = new Uint8Array(buf);
+  let binary = '';
+  const chunkSize = 0x8000;
+  for (let i = 0; i < bytes.length; i += chunkSize) {
+    binary += String.fromCharCode(...bytes.subarray(i, i + chunkSize));
+  }
+  return btoa(binary);
+}
+
+function extractJson(text: string): any {
+  const match = text.match(/\{[\s\S]*\}/);
+  if (!match) return null;
+  try {
+    return JSON.parse(match[0]);
+  } catch {
+    return null;
+  }
+}
+
+/**
+ * sisi: 'depan' extracts nama + no_kp (front of MyKad has photo, name, IC number).
+ *       'belakang' extracts alamat (back of MyKad has the address).
+ */
+export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string, sisi: 'depan' | 'belakang'): Promise<Partial<IcData>> {
+  const base64 = arrayBufferToBase64(imageBuf);
+  const imageDataUrl = `data:${mimeType};base64,${base64}`;
+
+  const instruksi =
+    sisi === 'depan'
+      ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"nama": "<nama penuh seperti pada kad>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang contoh 900101-10-1234>"}
+Jika mana-mana maklumat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan kosong "".`
+      : `Ini ialah gambar bahagian BELAKANG kad pengenalan (MyKad) Malaysia, yang mengandungi alamat. Baca alamat penuh pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"alamat": "<alamat penuh seperti pada kad, gabungkan semua baris alamat dengan koma>"}
+Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan kosong "".`;
+
+  const messages = [
+    { role: 'system', content: 'Anda adalah pembantu OCR yang membaca kad pengenalan Malaysia dan mengembalikan output JSON yang tepat sahaja, tanpa penjelasan tambahan.' },
+    { role: 'user', content: instruksi },
+  ];
+
+  const result: any = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+    messages,
+    image: imageDataUrl,
+    max_tokens: 512,
+  });
+
+  const responseText: string = result?.response || '';
+  const parsed = extractJson(responseText);
+  if (!parsed) return {};
+
+  const out: Partial<IcData> = {};
+  if (typeof parsed.nama === 'string') out.nama = parsed.nama.trim();
+  if (typeof parsed.no_kp === 'string') out.no_kp = parsed.no_kp.trim();
+  if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
+  return out;
+}
