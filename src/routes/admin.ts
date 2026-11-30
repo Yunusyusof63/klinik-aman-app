@@ -97,13 +97,13 @@ adminRoute.use('/admin/*', requireAuth);
 adminRoute.get('/admin', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
-  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY no_giliran ASC`;
+  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
   const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
-      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
+      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ' <span class="muted">(ditunda)</span>' : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit} minit lagi)</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
       <form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>
     </div>
   `).join('') || '<p class="muted">Tiada pesakit menunggu.</p>';
@@ -113,6 +113,7 @@ adminRoute.get('/admin', async (c) => {
     <p class="muted" style="text-align:center;">${escapeHtml(sedang.nama)}</p>
     <div class="actions">
       <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
+      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm('Tunda ${escapeHtml(sedang.nama)}? Dia akan dimasukkan semula ke hujung senarai menunggu.');"><button type="submit" class="btn-secondary">Tunda (Belum Sampai)</button></form>
       <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
       <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
       <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">Rekod Perubatan</a>
@@ -161,6 +162,16 @@ adminRoute.post('/admin/selesai/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
   await db`UPDATE pesakit_giliran SET status = 'selesai', selesai_pada = now() WHERE id = ${id}`;
+  return c.redirect('/admin');
+});
+
+// Pesakit dipanggil tapi belum sampai — tunda, letak semula ke hujung
+// senarai menunggu (bukan buang nombor), supaya staff boleh teruskan ke
+// pesakit lain dulu. Guna ditunda_pada sebagai kunci susunan baru.
+adminRoute.post('/admin/tunda/:id', async (c) => {
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now() WHERE id = ${id}`;
   return c.redirect('/admin');
 });
 

@@ -69,6 +69,14 @@ giliranRoute.get('/giliran', async (c) => {
         <textarea id="alamat" name="alamat" rows="2" autocomplete="off"></textarea>
         <label>No. Telefon</label>
         <input name="no_telefon" type="tel" autocomplete="off" required />
+        <label>Jangkaan sampai klinik (pilihan)</label>
+        <select name="jangkaan_tiba_minit">
+          <option value="">Sudah berada di klinik / tidak pasti</option>
+          <option value="15">&asymp;15 minit lagi</option>
+          <option value="30">&asymp;30 minit lagi</option>
+          <option value="45">&asymp;45 minit lagi</option>
+          <option value="60">&asymp;1 jam lagi</option>
+        </select>
         <button type="submit">Dapatkan Nombor Giliran</button>
       </form>
       <p class="muted top-link" style="margin-top:14px;"><a href="/paparan">Lihat giliran semasa</a></p>
@@ -127,6 +135,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
         </button>
       </div>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
+      <p id="amaran-awal" style="margin-top:8px;display:none;color:#8a6500;font-weight:700;"></p>
     </div>
     ${adaQr ? `
     <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
@@ -151,6 +160,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       var btnDapatkan = document.getElementById('btn-dapatkan');
       var kontenGiliran = document.getElementById('konten-giliran');
       var statusBunyi = document.getElementById('status-bunyi');
+      var amaranAwalEl = document.getElementById('amaran-awal');
+      var sudahAmaranAwal = false;
       var kadBayaran = document.getElementById('kad-bayaran');
       var btnBank = document.getElementById('btn-bank');
       var wrapQr = document.getElementById('wrap-qr');
@@ -200,6 +211,31 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
         } catch (e) {}
       }
 
+      // Amaran awal (lagu dua-nada lembut, berbeza drpd bunyi panggilan
+      // sebenar) — bunyi sekali sahaja bila baki sikit sebelum giliran,
+      // supaya pelanggan ada masa bergerak balik ke klinik sebelum dipanggil.
+      function bunyikanAmaranAwal() {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          var nada = [523.25, 659.25];
+          nada.forEach(function (freq, i) {
+            setTimeout(function () {
+              var osc = audioCtx.createOscillator();
+              var gain = audioCtx.createGain();
+              osc.type = 'sine';
+              osc.frequency.value = freq;
+              gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+              gain.gain.exponentialRampToValueAtTime(0.25, audioCtx.currentTime + 0.02);
+              gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.5);
+              osc.connect(gain);
+              gain.connect(audioCtx.destination);
+              osc.start();
+              osc.stop(audioCtx.currentTime + 0.5);
+            }, i * 300);
+          });
+        } catch (e) {}
+      }
+
       function sebutGiliranSaya() {
         if (!('speechSynthesis' in window)) return;
         try {
@@ -231,6 +267,12 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
           if (data.status === 'menunggu') {
             noSemasaEl.textContent = data.sedang_dilayan || '-';
             bakiEl.textContent = data.baki;
+            if (!sudahAmaranAwal && typeof data.baki === 'number' && data.baki <= 3) {
+              sudahAmaranAwal = true;
+              bunyikanAmaranAwal();
+              amaranAwalEl.style.display = '';
+              amaranAwalEl.innerHTML = '🔔 Giliran anda hampir tiba — sila bergerak ke klinik sekarang!';
+            }
           }
           if (data.status === 'selesai') {
             paparBayaranJikaSelesai(data.jumlah_rm);
@@ -293,7 +335,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
 
 // Kiraan giliran atomik (bukan COUNT(*) biasa) supaya dua pesakit yang ambil
 // giliran serentak (cth. dalam saat yang sama) tak boleh dapat no. yang sama.
-async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }) {
+async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }, jangkaanTibaMinit: number | null = null) {
   const kaunterRows = await db`
     INSERT INTO giliran_kaunter (tarikh, seterusnya)
     VALUES (((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date, 1)
@@ -301,7 +343,7 @@ async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: numb
     RETURNING seterusnya
   `;
   const noGiliran = kaunterRows[0].seterusnya as number;
-  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat, profil_id) VALUES (${noGiliran}, ${profil.nama}, ${profil.no_telefon}, ${profil.no_kp}, ${profil.alamat}, ${profil.id}) RETURNING id`;
+  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat, profil_id, jangkaan_tiba_minit) VALUES (${noGiliran}, ${profil.nama}, ${profil.no_telefon}, ${profil.no_kp}, ${profil.alamat}, ${profil.id}, ${jangkaanTibaMinit}) RETURNING id`;
   const id = inserted[0].id as number;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
@@ -316,6 +358,8 @@ giliranRoute.post('/giliran', async (c) => {
   const no_kp = String(form.get('no_kp') || '').trim();
   const alamat = String(form.get('alamat') || '').trim();
   const no_telefon = String(form.get('no_telefon') || '').trim();
+  const jangkaanTibaRaw = String(form.get('jangkaan_tiba_minit') || '').trim();
+  const jangkaanTibaMinit = jangkaanTibaRaw ? parseInt(jangkaanTibaRaw, 10) : null;
   if (!nama || !no_telefon) {
     return c.redirect('/giliran');
   }
@@ -332,7 +376,7 @@ giliranRoute.post('/giliran', async (c) => {
   const token = profilRows[0].token as string;
   const profilId = profilRows[0].id as number;
 
-  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat });
+  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat }, jangkaanTibaMinit);
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
@@ -376,6 +420,14 @@ giliranRoute.get('/p/:token', async (c) => {
         <p>Hai, <b>${escapeHtml(profil.nama)}</b> 👋</p>
         <p class="muted">Tiada giliran aktif sekarang.</p>
         <form method="post" action="/p/${token}/ambil">
+          <label style="text-align:left;">Jangkaan sampai klinik (pilihan)</label>
+          <select name="jangkaan_tiba_minit">
+            <option value="">Sudah berada di klinik / tidak pasti</option>
+            <option value="15">&asymp;15 minit lagi</option>
+            <option value="30">&asymp;30 minit lagi</option>
+            <option value="45">&asymp;45 minit lagi</option>
+            <option value="60">&asymp;1 jam lagi</option>
+          </select>
           <button type="submit" style="width:100%;background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
         </form>
       </div>
@@ -392,6 +444,9 @@ giliranRoute.get('/p/:token', async (c) => {
 giliranRoute.post('/p/:token/ambil', async (c) => {
   const tetapan = await getTetapan(c.env);
   const token = c.req.param('token');
+  const form = await c.req.formData();
+  const jangkaanTibaRaw = String(form.get('jangkaan_tiba_minit') || '').trim();
+  const jangkaanTibaMinit = jangkaanTibaRaw ? parseInt(jangkaanTibaRaw, 10) : null;
   const db = sql(c.env);
   const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
   if (profilRows.length === 0) {
@@ -411,7 +466,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
     return c.redirect(`/p/${token}`);
   }
 
-  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil);
+  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
