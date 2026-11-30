@@ -99,7 +99,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="nav-bar"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/pelanggan">Senarai Pelanggan</a> &middot; <a href="/admin/staff">Admin</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a> &middot; <a href="/admin/rekod">Rekod Perubatan</a></p>
+    <p class="nav-bar"><a href="/admin/logout">Log keluar</a> &middot; <a href="/admin/tetapan">Tetapan Klinik</a> &middot; <a href="/paparan">Paparan</a> &middot; <a href="/admin/staff">Akaun Klinik</a> &middot; <a href="/admin/doktor">Doktor</a> &middot; <a href="/admin/ubat">Stok Ubat</a> &middot; <a href="/admin/supplier">Supplier</a> &middot; <a href="/admin/rekod">Rekod Perubatan</a></p>
     <div class="card">
       <h2>Sedang Dilayan</h2>
       <div class="queue-number">${sedang ? sedang.no_giliran : '-'}</div>
