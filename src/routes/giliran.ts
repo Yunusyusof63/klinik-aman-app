@@ -106,7 +106,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
       <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
       <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-      <button id="btn-aktif-bunyi" style="margin-top:16px;background:#0f5132;color:#fff;border:none;padding:16px 28px;border-radius:12px;font-size:1.15rem;font-weight:700;width:100%;">✅ Sahkan No Giliran ${opts.noGiliran}</button>
+      <p style="margin-top:16px;margin-bottom:6px;font-weight:600;">Sila tekan butang ini:</p>
+      <button id="btn-aktif-bunyi" style="background:#0f5132;color:#fff;border:none;padding:16px 28px;border-radius:12px;font-size:1.15rem;font-weight:700;width:100%;">✅ Sahkan No Giliran ${opts.noGiliran}</button>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
     </div>
     <script>
@@ -245,7 +246,7 @@ giliranRoute.post('/giliran', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.<br/>Sila tekan butang di bawah.</p>
+    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
     ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
     <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/giliran/status/${id}">Pautan status (simpan untuk buka semula)</a></p>
   `;
