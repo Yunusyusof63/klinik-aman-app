@@ -5,20 +5,110 @@ import { page } from '../layout';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
 
+// Endpoint JSON ringkas untuk skrin paparan poll setiap beberapa saat
+// (tanpa reload penuh, supaya bunyi/suara tak terputus-putus).
+paparanRoute.get('/paparan/status', async (c) => {
+  const db = sql(c.env);
+  const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
+  return c.json({
+    no_giliran: dipanggil.length ? (dipanggil[0].no_giliran as number) : null,
+    nama: dipanggil.length ? (dipanggil[0].nama as string) : null,
+    menunggu: menunggu[0].n as number,
+  });
+});
+
 paparanRoute.get('/paparan', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
-  const nomborSemasa = dipanggil.length ? (dipanggil[0].no_giliran as number) : '-';
+  const nomborAwal = dipanggil.length ? (dipanggil[0].no_giliran as number) : null;
+  const menungguAwal = menunggu[0].n as number;
 
   const body = `
     <h1 style="text-align:center;">${tetapan.nama_klinik}</h1>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor Sedang Dilayan</p>
-      <div class="queue-number" style="font-size:6rem;">${nomborSemasa}</div>
-      <p class="muted">${(menunggu[0].n as number)} orang lagi dalam senarai menunggu</p>
+      <div class="queue-number" id="no-semasa" style="font-size:6rem;">${nomborAwal ?? '-'}</div>
+      <p class="muted"><span id="jumlah-menunggu">${menungguAwal}</span> orang lagi dalam senarai menunggu</p>
     </div>
+    <div id="overlay-bunyi" style="position:fixed;inset:0;background:rgba(15,81,50,.95);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:50;">
+      <p style="font-size:1.1rem;max-width:360px;">Tekan butang di bawah untuk aktifkan bunyi &amp; suara panggilan nombor.</p>
+      <button id="btn-aktif" style="margin-top:16px;background:#fff;color:#0f5132;border:none;padding:14px 28px;border-radius:10px;font-size:1.1rem;font-weight:700;">Aktifkan Bunyi</button>
+    </div>
+    <script>
+    (function () {
+      var noSemasaEl = document.getElementById('no-semasa');
+      var jumlahMenungguEl = document.getElementById('jumlah-menunggu');
+      var overlay = document.getElementById('overlay-bunyi');
+      var btnAktif = document.getElementById('btn-aktif');
+      var lastAnnounced = ${nomborAwal === null ? 'null' : nomborAwal};
+      var audioCtx = null;
+
+      function bunyikanLoceng() {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          var kali = 0;
+          function beep() {
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 880;
+            gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.4);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+            kali++;
+            if (kali < 2) setTimeout(beep, 350);
+          }
+          beep();
+        } catch (e) {}
+      }
+
+      function sebutNombor(no, nama) {
+        if (!('speechSynthesis' in window)) return;
+        try {
+          var teks = 'Nombor ' + no + ', sila masuk ke bilik rawatan.';
+          var ucap = new SpeechSynthesisUtterance(teks);
+          ucap.lang = 'ms-MY';
+          ucap.rate = 0.9;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(ucap);
+        } catch (e) {}
+      }
+
+      function kemaskini() {
+        fetch('/paparan/status').then(function (r) { return r.json(); }).then(function (data) {
+          noSemasaEl.textContent = data.no_giliran === null ? '-' : data.no_giliran;
+          jumlahMenungguEl.textContent = data.menunggu;
+          if (data.no_giliran !== null && data.no_giliran !== lastAnnounced) {
+            lastAnnounced = data.no_giliran;
+            bunyikanLoceng();
+            setTimeout(function () { sebutNombor(data.no_giliran, data.nama); }, 500);
+          }
+        }).catch(function () {});
+      }
+
+      btnAktif.addEventListener('click', function () {
+        try {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) {}
+        try {
+          var ujian = new SpeechSynthesisUtterance(' ');
+          ujian.volume = 0;
+          window.speechSynthesis.speak(ujian);
+        } catch (e) {}
+        overlay.style.display = 'none';
+        kemaskini();
+        setInterval(kemaskini, 4000);
+      });
+    })();
+    </script>
   `;
-  return c.html(page({ title: 'Paparan Giliran', appName: tetapan.nama_klinik, body, refresh: 8 }));
+  return c.html(page({ title: 'Paparan Giliran', appName: tetapan.nama_klinik, body }));
 });
