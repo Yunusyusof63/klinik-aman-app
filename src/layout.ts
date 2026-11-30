@@ -56,9 +56,11 @@ export function baseStyles(): string {
     .nav-bar summary::-webkit-details-marker, .nav-bar summary::marker { display:none; content:''; }
     .nav-bar[open] summary { background:#042A20; }
     .nav-menu-list { background:#fff; border-top:1px solid rgba(255,255,255,.12); }
-    .nav-menu-list a { display:block; padding:14px 16px; color:var(--ink); text-decoration:none; font-size:.98rem; font-weight:500; border-bottom:1px solid var(--line); }
+    .nav-menu-list a { display:flex; align-items:center; gap:11px; padding:10px 16px; color:var(--ink); text-decoration:none; font-size:.95rem; font-weight:500; border-bottom:1px solid var(--line); }
     .nav-menu-list a:last-child { border-bottom:none; }
     .nav-menu-list a:active { background:var(--bg); }
+    .nav-ikon { flex:none; width:18px; height:18px; color:var(--brand); display:flex; }
+    .nav-ikon svg { width:18px; height:18px; }
     .fab { position:fixed; right:18px; bottom:22px; width:56px; height:56px; border-radius:50%; background:var(--brand-dark); color:var(--gold); display:flex; align-items:center; justify-content:center; font-size:1.9rem; font-weight:700; line-height:1; box-shadow:0 6px 18px rgba(6,61,46,.4); text-decoration:none; z-index:50; }
     .badge { display:inline-block; padding:3px 11px; border-radius:20px; font-size:.76rem; font-weight:700; }
     .badge-menunggu { background:var(--gold-pale); color:var(--gold); }

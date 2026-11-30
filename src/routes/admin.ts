@@ -7,6 +7,24 @@ import { buatSijilMcPdf } from '../pdf';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
+// Ikon garis-tunggal ringkas (bukan emoji) untuk setiap pautan menu admin —
+// gaya konsisten dengan sistem reka bentuk (lihat tandaJenama() di layout.ts).
+const svgIkon = (laluan: string) => `<svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.8" stroke-linecap="round" stroke-linejoin="round">${laluan}</svg>`;
+const ikonNav = {
+  keluar: svgIkon('<path d="M9 21H5a2 2 0 0 1-2-2V5a2 2 0 0 1 2-2h4"/><path d="M16 17l5-5-5-5"/><path d="M21 12H9"/>'),
+  tetapan: svgIkon('<line x1="4" y1="6" x2="20" y2="6"/><circle cx="14" cy="6" r="2"/><line x1="4" y1="12" x2="20" y2="12"/><circle cx="8" cy="12" r="2"/><line x1="4" y1="18" x2="20" y2="18"/><circle cx="16" cy="18" r="2"/>'),
+  paparan: svgIkon('<rect x="3" y="4" width="18" height="12" rx="2"/><line x1="8" y1="20" x2="16" y2="20"/><line x1="12" y1="16" x2="12" y2="20"/>'),
+  akaun: svgIkon('<line x1="4" y1="20" x2="4" y2="12"/><line x1="12" y1="20" x2="12" y2="6"/><line x1="20" y1="20" x2="20" y2="15"/>'),
+  staff: svgIkon('<circle cx="9" cy="8" r="3"/><path d="M3 20c0-3.3 2.7-6 6-6s6 2.7 6 6"/><circle cx="17" cy="9" r="2.3"/><path d="M15.5 14.2c2.4.5 4.2 2.4 4.5 5.8"/>'),
+  kehadiran: svgIkon('<circle cx="11" cy="12" r="8"/><path d="M11 7v5l3 3"/>'),
+  pelanggan: svgIkon('<line x1="8" y1="6" x2="20" y2="6"/><line x1="8" y1="12" x2="20" y2="12"/><line x1="8" y1="18" x2="20" y2="18"/><circle cx="4" cy="6" r="1.3"/><circle cx="4" cy="12" r="1.3"/><circle cx="4" cy="18" r="1.3"/>'),
+  doktor: svgIkon('<circle cx="12" cy="12" r="9"/><path d="M12 8v8M8 12h8"/>'),
+  ubat: svgIkon('<rect x="3" y="8" width="18" height="8" rx="4"/><line x1="12" y1="8" x2="12" y2="16"/>'),
+  bekalan: svgIkon('<rect x="2" y="7" width="12" height="9" rx="1"/><path d="M14 10h4l3 3v3h-7z"/><circle cx="7" cy="18" r="1.6"/><circle cx="17.5" cy="18" r="1.6"/>'),
+  pembekal: svgIkon('<path d="M3 9l1-5h16l1 5"/><path d="M4 9v10h16V9"/><path d="M9 19v-5h6v5"/>'),
+  rekod: svgIkon('<rect x="5" y="4" width="14" height="17" rx="2"/><rect x="9" y="2" width="6" height="4" rx="1"/><line x1="8" y1="11" x2="16" y2="11"/><line x1="8" y1="15" x2="16" y2="15"/>'),
+};
+
 // Tukar no. telefon tempatan (cth. 012-3456789) kepada format antarabangsa
 // tanpa simbol, untuk pautan wa.me (cth. 60123456789).
 function noTelefonWa(noTelefon: string): string {
@@ -134,18 +152,18 @@ adminRoute.get('/admin', async (c) => {
     <details class="nav-bar">
       <summary>&#9776; Menu</summary>
       <div class="nav-menu-list">
-        <a href="/admin/logout">Log keluar</a>
-        <a href="/admin/tetapan">Tetapan Klinik</a>
-        <a href="/paparan">Paparan</a>
-        <a href="/admin/akaun">Akaun Klinik</a>
-        <a href="/admin/staff">Staff</a>
-        <a href="/admin/kehadiran">Kehadiran</a>
-        <a href="/admin/pelanggan">Senarai Pelanggan</a>
-        <a href="/admin/doktor">Doktor</a>
-        <a href="/admin/ubat">Stok Ubat</a>
-        <a href="/admin/pembekalan">Bekalan Ubat (Resit Pembekal)</a>
-        <a href="/admin/supplier">Pembekal</a>
-        <a href="/admin/rekod">Rekod Perubatan</a>
+        <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>Log keluar</a>
+        <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>Tetapan Klinik</a>
+        <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>Paparan</a>
+        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>Akaun Klinik</a>
+        <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>Staff</a>
+        <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>Kehadiran</a>
+        <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>Senarai Pelanggan</a>
+        <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>Doktor</a>
+        <a href="/admin/ubat"><span class="nav-ikon">${ikonNav.ubat}</span>Stok Ubat</a>
+        <a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>Bekalan Ubat (Resit Pembekal)</a>
+        <a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>Pembekal</a>
+        <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>Rekod Perubatan</a>
       </div>
     </details>
     <div class="card">
