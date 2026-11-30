@@ -7,6 +7,17 @@ import { buatResitPdf, buatSijilMcPdf } from '../pdf';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
+// Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
+// kehadiran staff berada berdekatan klinik.
+function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: number): number {
+  const R = 6371000;
+  const toRad = (d: number) => (d * Math.PI) / 180;
+  const dLat = toRad(lat2 - lat1);
+  const dLng = toRad(lng2 - lng1);
+  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
+  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
+}
+
 async function requireAuth(c: any, next: any) {
   const token = getCookie(c, 'admin_sesi');
   const ok = await isValidSession(c.env, token);
@@ -711,73 +722,132 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const tarikhQuery = (c.req.query('tarikh') || '').trim();
   const tarikh = /^\d{4}-\d{2}-\d{2}$/.test(tarikhQuery) ? tarikhQuery : tarikhSemasa;
   const isHariIni = tarikh === tarikhSemasa;
+  const ralat = c.req.query('ralat');
+  const lokasiDitetapkan = tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null;
 
   const staffAktif = await db`SELECT id, nama FROM admin_staff WHERE aktif = true ORDER BY nama ASC`;
-  const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar FROM kehadiran WHERE tarikh = ${tarikh}`;
+  const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar, masuk_lat, masuk_lng, keluar_lat, keluar_lng FROM kehadiran WHERE tarikh = ${tarikh}`;
   const rekodMap = new Map(rekod.map((r: any) => [r.nama_staff, r]));
 
   const senaraiOrang = [{ id: '', nama: 'Admin Utama' }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string }))];
   const fmtMasa = (t: any) => t ? new Date(t).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
+  const badgeGps = (lat: any) => lat !== null && lat !== undefined ? ' <span class="muted">&#128205;GPS</span>' : '';
+
+  const formGps = (label: 'Masuk' | 'Keluar', action: string, extraHidden: string) => `
+    <form method="post" action="${action}" class="form-gps" style="display:inline;">
+      ${extraHidden}
+      <input type="hidden" name="lat" class="input-lat" />
+      <input type="hidden" name="lng" class="input-lng" />
+      <button type="button" data-label-asal="${label}" onclick="hantarKehadiran(this)">${label}</button>
+    </form>`;
 
   const senarai = senaraiOrang.map((o) => {
     const r: any = rekodMap.get(o.nama);
     let status: string;
     if (!r || !r.masa_masuk) {
       status = isHariIni
-        ? `<form method="post" action="/admin/kehadiran/masuk?tarikh=${tarikh}" style="display:inline;"><input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" /><button type="submit">Masuk</button></form>`
+        ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
         : '<span class="muted">Tiada rekod</span>';
     } else if (!r.masa_keluar) {
-      status = `<span class="badge badge-dipanggil">Masuk ${fmtMasa(r.masa_masuk)}</span>` + (isHariIni ? ` <form method="post" action="/admin/kehadiran/keluar?tarikh=${tarikh}" style="display:inline;"><input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><button type="submit">Keluar</button></form>` : '');
+      status = `<span class="badge badge-dipanggil">Masuk ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
     } else {
-      status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)} &ndash; ${fmtMasa(r.masa_keluar)}</span>`;
+      status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)} &ndash; ${fmtMasa(r.masa_keluar)}${badgeGps(r.keluar_lat)}</span>`;
     }
     return `<div class="row"><span>${escapeHtml(o.nama)}</span><span>${status}</span></div>`;
   }).join('');
 
+  const mesejRalat: Record<string, string> = {
+    tiada_gps: 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.',
+    jauh: 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.',
+  };
+
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="top-link"><a href="/admin">Kembali</a></p>
+    ${ralat && mesejRalat[ralat] ? `<p style="color:#c00000;">${mesejRalat[ralat]}</p>` : ''}
     <div class="card">
       <h2>Kehadiran Staff</h2>
+      <p class="muted">${lokasiDitetapkan ? `Kehadiran disahkan guna GPS — staff mesti berada dalam ${tetapan.radius_meter}m dari klinik.` : 'Lokasi klinik belum ditetapkan — pergi Tetapan Klinik untuk aktifkan semakan GPS. Buat masa ini, lokasi GPS tetap direkod tapi tidak disekat.'}</p>
       <form method="get" action="/admin/kehadiran" style="margin-bottom:10px;">
         <label>Tarikh</label>
         <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
       </form>
       ${senarai}
     </div>
+    <script>
+      function hantarKehadiran(btn) {
+        var form = btn.closest('form');
+        if (!navigator.geolocation) { alert('Peranti ini tidak menyokong GPS. Sila guna peranti lain.'); return; }
+        btn.disabled = true;
+        btn.textContent = 'Mencari lokasi...';
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          form.querySelector('.input-lat').value = pos.coords.latitude;
+          form.querySelector('.input-lng').value = pos.coords.longitude;
+          form.submit();
+        }, function () {
+          btn.disabled = false;
+          btn.textContent = btn.getAttribute('data-label-asal');
+          window.location.href = '/admin/kehadiran?tarikh=${tarikh}&ralat=tiada_gps';
+        }, { enableHighAccuracy: true, timeout: 10000 });
+      }
+    </script>
   `;
   return c.html(page({ title: 'Kehadiran', appName: tetapan.nama_klinik, body }));
 });
 
 adminRoute.post('/admin/kehadiran/masuk', async (c) => {
+  const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const tarikh = (c.req.query('tarikh') || '').trim();
   const form = await c.req.formData();
   const namaStaff = String(form.get('nama_staff') || '').trim();
   const staffIdRaw = String(form.get('staff_id') || '').trim();
   const staffId = staffIdRaw ? parseInt(staffIdRaw, 10) : null;
-  if (namaStaff) {
-    await db`
-      INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk)
-      VALUES (${staffId}, ${namaStaff}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now())
-      ON CONFLICT (nama_staff, tarikh) DO NOTHING
-    `;
+  const lat = parseFloat(String(form.get('lat') || ''));
+  const lng = parseFloat(String(form.get('lng') || ''));
+  const balikTarikh = tarikh ? '?tarikh=' + tarikh : '';
+
+  if (!namaStaff || isNaN(lat) || isNaN(lng)) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=tiada_gps`);
   }
-  return c.redirect(`/admin/kehadiran${tarikh ? '?tarikh=' + tarikh : ''}`);
+  if (tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null) {
+    const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
+    if (jarak > tetapan.radius_meter) {
+      return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
+    }
+  }
+  await db`
+    INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk, masuk_lat, masuk_lng)
+    VALUES (${staffId}, ${namaStaff}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now(), ${lat}, ${lng})
+    ON CONFLICT (nama_staff, tarikh) DO NOTHING
+  `;
+  return c.redirect(`/admin/kehadiran${balikTarikh}`);
 });
 
 adminRoute.post('/admin/kehadiran/keluar', async (c) => {
+  const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const tarikh = (c.req.query('tarikh') || '').trim();
   const form = await c.req.formData();
   const namaStaff = String(form.get('nama_staff') || '').trim();
-  if (namaStaff) {
-    await db`
-      UPDATE kehadiran SET masa_keluar = now()
-      WHERE nama_staff = ${namaStaff} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_keluar IS NULL
-    `;
+  const lat = parseFloat(String(form.get('lat') || ''));
+  const lng = parseFloat(String(form.get('lng') || ''));
+  const balikTarikh = tarikh ? '?tarikh=' + tarikh : '';
+
+  if (!namaStaff || isNaN(lat) || isNaN(lng)) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=tiada_gps`);
   }
-  return c.redirect(`/admin/kehadiran${tarikh ? '?tarikh=' + tarikh : ''}`);
+  if (tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null) {
+    const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
+    if (jarak > tetapan.radius_meter) {
+      return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
+    }
+  }
+  await db`
+    UPDATE kehadiran SET masa_keluar = now(), keluar_lat = ${lat}, keluar_lng = ${lng}
+    WHERE nama_staff = ${namaStaff} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_keluar IS NULL
+  `;
+  return c.redirect(`/admin/kehadiran${balikTarikh}`);
 });
 
 adminRoute.get('/admin/rekod', async (c) => {
@@ -1050,10 +1120,37 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
         <label>URL Logo (pilihan)</label>
         <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
+        <hr style="border:none;border-top:1px solid #eee;margin:16px 0;" />
+        <p class="muted" style="margin-top:0;">Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).</p>
+        <label>Latitud</label>
+        <input name="lokasi_lat" id="lokasi_lat" type="text" inputmode="decimal" value="${tetapan.lokasi_lat ?? ''}" placeholder="cth. 3.1390" />
+        <label>Longitud</label>
+        <input name="lokasi_lng" id="lokasi_lng" type="text" inputmode="decimal" value="${tetapan.lokasi_lng ?? ''}" placeholder="cth. 101.6869" />
+        <button type="button" class="btn btn-secondary" onclick="gunaLokasiSemasa(this)">&#128205; Guna Lokasi GPS Semasa (berdiri di klinik)</button>
+        <label>Radius Dibenarkan (meter)</label>
+        <input name="radius_meter" type="number" min="20" step="10" value="${tetapan.radius_meter}" />
         <button type="submit">Simpan</button>
       </form>
     </div>
     <p class="top-link"><a href="/admin">Kembali</a></p>
+    <script>
+      function gunaLokasiSemasa(btn) {
+        if (!navigator.geolocation) { alert('Peranti ini tidak menyokong GPS.'); return; }
+        var teksAsal = btn.textContent;
+        btn.disabled = true;
+        btn.textContent = 'Mencari lokasi...';
+        navigator.geolocation.getCurrentPosition(function (pos) {
+          document.getElementById('lokasi_lat').value = pos.coords.latitude.toFixed(6);
+          document.getElementById('lokasi_lng').value = pos.coords.longitude.toFixed(6);
+          btn.disabled = false;
+          btn.textContent = teksAsal;
+        }, function () {
+          alert('Gagal dapatkan lokasi GPS. Sila benarkan akses lokasi di telefon/pelayar anda.');
+          btn.disabled = false;
+          btn.textContent = teksAsal;
+        }, { enableHighAccuracy: true, timeout: 10000 });
+      }
+    </script>
   `;
   return c.html(page({ title: 'Tetapan Klinik', appName: tetapan.nama_klinik, body }));
 });
@@ -1067,6 +1164,11 @@ adminRoute.post('/admin/tetapan', async (c) => {
   const nama_doktor = String(form.get('nama_doktor') || '');
   const no_pendaftaran_klinik = String(form.get('no_pendaftaran_klinik') || '');
   const logo_url = String(form.get('logo_url') || '');
-  await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url} WHERE id = 1`;
+  const lokasiLatRaw = String(form.get('lokasi_lat') || '').trim();
+  const lokasiLngRaw = String(form.get('lokasi_lng') || '').trim();
+  const lokasiLat = lokasiLatRaw ? parseFloat(lokasiLatRaw) : null;
+  const lokasiLng = lokasiLngRaw ? parseFloat(lokasiLngRaw) : null;
+  const radiusMeter = parseInt(String(form.get('radius_meter') || '200'), 10) || 200;
+  await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter} WHERE id = 1`;
   return c.redirect('/admin/tetapan');
 });
