@@ -27,7 +27,7 @@ async function scanIc(sisi, inputId, statusId) {
     if (isi) {
       status.textContent = 'Imbasan selesai. Sila semak & betulkan jika perlu.';
     } else {
-      status.textContent = 'Tiada maklumat dikesan. Sila isi manual. [' + (data._debug || data.error || 'tiada respons') + ']';
+      status.textContent = 'Tiada maklumat dikesan. Sila isi manual. [' + (data._debug || data.detail || data.error || 'tiada respons') + ']';
     }
   } catch (e) {
     status.textContent = 'Imbasan gagal, sila isi secara manual.';
@@ -80,7 +80,8 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
     const data = await ocrMyKad(c.env, buf, mimeType, sisi);
     return c.json(data);
   } catch (e) {
-    return c.json({ error: 'ocr_failed' }, 500);
+    const msg = e instanceof Error ? e.message : String(e);
+    return c.json({ error: 'ocr_failed', detail: msg.slice(0, 300) }, 500);
   }
 });
 
