@@ -85,95 +85,42 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
   }
 });
 
-giliranRoute.post('/giliran', async (c) => {
-  const tetapan = await getTetapan(c.env);
-  const form = await c.req.formData();
-  const nama = String(form.get('nama') || '').trim();
-  const no_kp = String(form.get('no_kp') || '').trim();
-  const alamat = String(form.get('alamat') || '').trim();
-  const no_telefon = String(form.get('no_telefon') || '').trim();
-  if (!nama || !no_telefon) {
-    return c.redirect('/giliran');
-  }
-  const db = sql(c.env);
-  // Guna kaunter atomik (bukan COUNT(*) biasa) supaya dua pesakit yang daftar
-  // serentak (cth. dalam saat yang sama) tak boleh dapat no. giliran yang sama.
-  const kaunterRows = await db`
-    INSERT INTO giliran_kaunter (tarikh, seterusnya)
-    VALUES ((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)
-    ON CONFLICT (tarikh) DO UPDATE SET seterusnya = giliran_kaunter.seterusnya + 1
-    RETURNING seterusnya
-  `;
-  const noGiliran = kaunterRows[0].seterusnya as number;
-  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${nama}, ${no_telefon}, ${no_kp}, ${alamat}) RETURNING id`;
-  const id = inserted[0].id;
-
-  const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <div class="card" style="text-align:center;">
-      <p class="muted">Nombor giliran anda</p>
-      <div class="queue-number">${noGiliran}</div>
-      <p>Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil.</p>
-      <a class="btn" href="/giliran/status/${id}">Semak Status Giliran</a><br/>
-      <a class="btn btn-secondary" href="/paparan" style="margin-top:8px;">Lihat Paparan Giliran</a>
-    </div>
-  `;
-  return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
-});
-
-// JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
-// (supaya bunyi/suara boleh bunyi di telefon pesakit sendiri bila giliran dia
-// tiba, tanpa reload penuh — reload penuh akan putuskan kebenaran bunyi yang
-// dah diaktifkan oleh pesakit).
-giliranRoute.get('/giliran/status/:id/json', async (c) => {
-  const id = c.req.param('id');
-  const db = sql(c.env);
-  const rows = await db`SELECT no_giliran, status FROM pesakit_giliran WHERE id = ${id}`;
-  if (rows.length === 0) return c.json({ error: 'tiada_rekod' }, 404);
-  const r = rows[0] as any;
-  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
-  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, r.no_giliran - sedangDilayan);
-  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki });
-});
-
-giliranRoute.get('/giliran/status/:id', async (c) => {
-  const tetapan = await getTetapan(c.env);
-  const id = c.req.param('id');
-  const db = sql(c.env);
-  const rows = await db`SELECT no_giliran, nama, status FROM pesakit_giliran WHERE id = ${id}`;
-  if (rows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Rekod tidak dijumpai.</p>' }));
-  }
-  const r = rows[0] as any;
-  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
-  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+// Kad "Sedang Dilayan / Menunggu" + skrip bunyi loceng & suara untuk telefon
+// pesakit sendiri. Dikongsi oleh skrin pengesahan pendaftaran (lepas hantar
+// borang) dan skrin "Semak Status Giliran" (bila pesakit buka semula pautan).
+//
+// Nota kejujuran: pelayar (terutama iPhone/Safari) hanya benarkan bunyi
+// dimainkan secara automatik oleh skrip kalau muka surat itu dibuka hasil
+// daripada sentuhan/tap pengguna (cth. tekan "Dapatkan Nombor Giliran" atau
+// tekan pautan "Semak Status Giliran"). Code ini CUBA aktifkan bunyi serta-
+// merta bila muka surat dimuatkan (tanpa perlu tekan apa-apa lagi selepas
+// itu) — pada kebanyakan telefon Android/Chrome ini akan berjaya terus. Tapi
+// sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
+// walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
+// ada sebagai langkah selamat.
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number }): string {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
-
-  const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+  return `
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor giliran anda</p>
-      <div class="queue-number" id="no-sendiri">${r.no_giliran}</div>
-      <p id="status-wrap"><span class="badge badge-${r.status}" id="status-badge">${statusLabel[r.status] || r.status}</span></p>
-      <p class="muted" id="baki-wrap" style="${r.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${baki}</b> orang sebelum anda</p>
-      <button id="btn-aktif-bunyi" style="margin-top:14px;background:#0f5132;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:.95rem;">🔔 Aktifkan Bunyi Pemberitahuan</button>
-      <p class="muted" id="status-bunyi" style="margin-top:8px;"></p>
+      <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
+      <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
+      <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
+      <p class="muted" id="status-bunyi" style="margin-top:10px;">Bunyi pemberitahuan sedang diaktifkan...</p>
+      <button id="btn-aktif-bunyi" style="margin-top:4px;background:#6c757d;color:#fff;border:none;padding:8px 16px;border-radius:8px;font-size:.85rem;">🔔 Tiada bunyi? Tekan sini</button>
     </div>
     <script>
     (function () {
-      var id = ${JSON.stringify(String(id))};
-      var statusAwal = ${JSON.stringify(r.status)};
-      var noSendiri = ${JSON.stringify(r.no_giliran)};
-      var statusLabel = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+      var id = ${JSON.stringify(String(opts.id))};
+      var statusLabelMap = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
       var statusBadge = document.getElementById('status-badge');
       var bakiWrap = document.getElementById('baki-wrap');
       var noSemasaEl = document.getElementById('no-semasa');
       var bakiEl = document.getElementById('baki');
       var btnAktif = document.getElementById('btn-aktif-bunyi');
       var statusBunyi = document.getElementById('status-bunyi');
-      var lastStatus = statusAwal;
+      var noSendiri = ${JSON.stringify(opts.noGiliran)};
+      var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
 
@@ -216,7 +163,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
         fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
           if (data.error) return;
           if (data.status !== lastStatus) {
-            statusBadge.textContent = statusLabel[data.status] || data.status;
+            statusBadge.textContent = statusLabelMap[data.status] || data.status;
             statusBadge.className = 'badge badge-' + data.status;
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
               bunyikanLoceng();
@@ -237,7 +184,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
         }).catch(function () {});
       }
 
-      btnAktif.addEventListener('click', function () {
+      function aktifkanBunyi(papar) {
         try {
           audioCtx = new (window.AudioContext || window.webkitAudioContext)();
           if (audioCtx.state === 'suspended') audioCtx.resume();
@@ -247,13 +194,88 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
           ujian.volume = 0;
           window.speechSynthesis.speak(ujian);
         } catch (e) {}
-        btnAktif.style.display = 'none';
-        statusBunyi.textContent = 'Bunyi pemberitahuan dah aktif. Sila biarkan skrin ini terbuka.';
+        if (papar) statusBunyi.textContent = 'Bunyi pemberitahuan dah aktif. Sila biarkan skrin ini terbuka sehingga giliran anda.';
+        if (intervalId) clearInterval(intervalId);
         kemaskini();
         intervalId = setInterval(kemaskini, 5000);
-      });
+      }
+
+      // Cuba aktifkan automatik serta-merta (berjaya pada kebanyakan Android/Chrome
+      // sebab muka surat ni dibuka hasil tap pengguna pada langkah sebelum ini).
+      aktifkanBunyi(true);
+      btnAktif.addEventListener('click', function () { aktifkanBunyi(true); });
     })();
     </script>
+  `;
+}
+
+giliranRoute.post('/giliran', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const form = await c.req.formData();
+  const nama = String(form.get('nama') || '').trim();
+  const no_kp = String(form.get('no_kp') || '').trim();
+  const alamat = String(form.get('alamat') || '').trim();
+  const no_telefon = String(form.get('no_telefon') || '').trim();
+  if (!nama || !no_telefon) {
+    return c.redirect('/giliran');
+  }
+  const db = sql(c.env);
+  // Guna kaunter atomik (bukan COUNT(*) biasa) supaya dua pesakit yang daftar
+  // serentak (cth. dalam saat yang sama) tak boleh dapat no. giliran yang sama.
+  const kaunterRows = await db`
+    INSERT INTO giliran_kaunter (tarikh, seterusnya)
+    VALUES ((now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, 1)
+    ON CONFLICT (tarikh) DO UPDATE SET seterusnya = giliran_kaunter.seterusnya + 1
+    RETURNING seterusnya
+  `;
+  const noGiliran = kaunterRows[0].seterusnya as number;
+  const inserted = await db`INSERT INTO pesakit_giliran (no_giliran, nama, no_telefon, no_kp, alamat) VALUES (${noGiliran}, ${nama}, ${no_telefon}, ${no_kp}, ${alamat}) RETURNING id`;
+  const id = inserted[0].id;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, noGiliran - sedangDilayan);
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p style="text-align:center;">Terima kasih, <b>${escapeHtml(nama)}</b>. Sila tunggu nombor anda dipanggil — biarkan skrin ini terbuka.</p>
+    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki })}
+    <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/giliran/status/${id}">Pautan status (simpan untuk buka semula)</a></p>
+  `;
+  return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
+});
+
+// JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
+// (supaya bunyi/suara boleh bunyi di telefon pesakit sendiri bila giliran dia
+// tiba, tanpa reload penuh — reload penuh akan putuskan kebenaran bunyi yang
+// dah diaktifkan oleh pesakit).
+giliranRoute.get('/giliran/status/:id/json', async (c) => {
+  const id = c.req.param('id');
+  const db = sql(c.env);
+  const rows = await db`SELECT no_giliran, status FROM pesakit_giliran WHERE id = ${id}`;
+  if (rows.length === 0) return c.json({ error: 'tiada_rekod' }, 404);
+  const r = rows[0] as any;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki });
+});
+
+giliranRoute.get('/giliran/status/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const id = c.req.param('id');
+  const db = sql(c.env);
+  const rows = await db`SELECT no_giliran, nama, status FROM pesakit_giliran WHERE id = ${id}`;
+  if (rows.length === 0) {
+    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Rekod tidak dijumpai.</p>' }));
+  }
+  const r = rows[0] as any;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki })}
   `;
   return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });
