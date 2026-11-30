@@ -121,6 +121,22 @@ giliranRoute.post('/giliran', async (c) => {
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
 
+// JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
+// (supaya bunyi/suara boleh bunyi di telefon pesakit sendiri bila giliran dia
+// tiba, tanpa reload penuh — reload penuh akan putuskan kebenaran bunyi yang
+// dah diaktifkan oleh pesakit).
+giliranRoute.get('/giliran/status/:id/json', async (c) => {
+  const id = c.req.param('id');
+  const db = sql(c.env);
+  const rows = await db`SELECT no_giliran, status FROM pesakit_giliran WHERE id = ${id}`;
+  if (rows.length === 0) return c.json({ error: 'tiada_rekod' }, 404);
+  const r = rows[0] as any;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki });
+});
+
 giliranRoute.get('/giliran/status/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
   const id = c.req.param('id');
@@ -139,11 +155,105 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <div class="card" style="text-align:center;">
       <p class="muted">Nombor giliran anda</p>
-      <div class="queue-number">${r.no_giliran}</div>
-      <p><span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span></p>
-      ${r.status === 'menunggu' ? `<p class="muted">Sedang dilayan: <b>${sedangDilayan || '-'}</b> &middot; Anggaran baki: <b>${baki}</b> orang sebelum anda</p>` : ''}
+      <div class="queue-number" id="no-sendiri">${r.no_giliran}</div>
+      <p id="status-wrap"><span class="badge badge-${r.status}" id="status-badge">${statusLabel[r.status] || r.status}</span></p>
+      <p class="muted" id="baki-wrap" style="${r.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${baki}</b> orang sebelum anda</p>
+      <button id="btn-aktif-bunyi" style="margin-top:14px;background:#0f5132;color:#fff;border:none;padding:10px 20px;border-radius:8px;font-size:.95rem;">🔔 Aktifkan Bunyi Pemberitahuan</button>
+      <p class="muted" id="status-bunyi" style="margin-top:8px;"></p>
     </div>
-    <meta http-equiv="refresh" content="15" />
+    <script>
+    (function () {
+      var id = ${JSON.stringify(String(id))};
+      var statusAwal = ${JSON.stringify(r.status)};
+      var noSendiri = ${JSON.stringify(r.no_giliran)};
+      var statusLabel = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+      var statusBadge = document.getElementById('status-badge');
+      var bakiWrap = document.getElementById('baki-wrap');
+      var noSemasaEl = document.getElementById('no-semasa');
+      var bakiEl = document.getElementById('baki');
+      var btnAktif = document.getElementById('btn-aktif-bunyi');
+      var statusBunyi = document.getElementById('status-bunyi');
+      var lastStatus = statusAwal;
+      var audioCtx = null;
+      var intervalId = null;
+
+      function bunyikanLoceng() {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          var kali = 0;
+          function beep() {
+            var osc = audioCtx.createOscillator();
+            var gain = audioCtx.createGain();
+            osc.type = 'sine';
+            osc.frequency.value = 880;
+            gain.gain.setValueAtTime(0.0001, audioCtx.currentTime);
+            gain.gain.exponentialRampToValueAtTime(0.3, audioCtx.currentTime + 0.02);
+            gain.gain.exponentialRampToValueAtTime(0.0001, audioCtx.currentTime + 0.4);
+            osc.connect(gain);
+            gain.connect(audioCtx.destination);
+            osc.start();
+            osc.stop(audioCtx.currentTime + 0.4);
+            kali++;
+            if (kali < 2) setTimeout(beep, 350);
+          }
+          beep();
+        } catch (e) {}
+      }
+
+      function sebutGiliranSaya() {
+        if (!('speechSynthesis' in window)) return;
+        try {
+          var teks = 'Nombor ' + noSendiri + ', sila masuk ke bilik rawatan.';
+          var ucap = new SpeechSynthesisUtterance(teks);
+          ucap.lang = 'ms-MY';
+          ucap.rate = 0.9;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(ucap);
+        } catch (e) {}
+      }
+
+      function kemaskini() {
+        fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
+          if (data.error) return;
+          if (data.status !== lastStatus) {
+            statusBadge.textContent = statusLabel[data.status] || data.status;
+            statusBadge.className = 'badge badge-' + data.status;
+            if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
+              bunyikanLoceng();
+              setTimeout(sebutGiliranSaya, 500);
+            }
+            if (data.status !== 'menunggu') {
+              bakiWrap.style.display = 'none';
+            }
+            lastStatus = data.status;
+          }
+          if (data.status === 'menunggu') {
+            noSemasaEl.textContent = data.sedang_dilayan || '-';
+            bakiEl.textContent = data.baki;
+          }
+          if (data.status === 'selesai' && intervalId) {
+            clearInterval(intervalId);
+          }
+        }).catch(function () {});
+      }
+
+      btnAktif.addEventListener('click', function () {
+        try {
+          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) {}
+        try {
+          var ujian = new SpeechSynthesisUtterance(' ');
+          ujian.volume = 0;
+          window.speechSynthesis.speak(ujian);
+        } catch (e) {}
+        btnAktif.style.display = 'none';
+        statusBunyi.textContent = 'Bunyi pemberitahuan dah aktif. Sila biarkan skrin ini terbuka.';
+        kemaskini();
+        intervalId = setInterval(kemaskini, 5000);
+      });
+    })();
+    </script>
   `;
-  return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body, refresh: 15 }));
+  return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });
