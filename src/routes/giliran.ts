@@ -106,9 +106,9 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
       <p id="status-wrap"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></p>
       <p class="muted" id="baki-wrap" style="${opts.status === 'menunggu' ? '' : 'display:none;'}">Sedang dilayan: <b id="no-semasa">${opts.sedangDilayan || '-'}</b> &middot; Anggaran baki: <b id="baki">${opts.baki}</b> orang sebelum anda</p>
-      <div style="margin-top:16px;background:#e7f5ec;border:2px solid #0f5132;border-radius:14px;padding:14px;">
+      <div style="margin-top:16px;background:#e7f5ec;border:2px solid #a8dab5;border-radius:14px;padding:14px;">
         <p style="margin:0 0 10px 0;font-weight:700;color:#0f5132;">Sila tekan butang ini:</p>
-        <button id="btn-aktif-bunyi" style="background:#0f5132;color:#fff;border:none;padding:16px 28px;border-radius:12px;font-size:1.15rem;font-weight:700;width:100%;">✅ Sahkan No Giliran ${opts.noGiliran}</button>
+        <button id="btn-aktif-bunyi" style="background:#cdeeda;color:#0f5132;border:2px solid #a8dab5;padding:16px 28px;border-radius:12px;font-size:1.15rem;font-weight:700;width:100%;">✅ Sahkan No Giliran ${opts.noGiliran}</button>
       </div>
       <p class="muted" id="status-bunyi" style="margin-top:10px;"></p>
     </div>
