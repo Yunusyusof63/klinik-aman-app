@@ -42,10 +42,13 @@ giliranRoute.get('/giliran', async (c) => {
     <p class="muted">${tetapan.alamat}</p>
     <div class="card">
       <h2>Pendaftaran Pantas — Scan IC</h2>
-      <p class="muted">Snap gambar MyKad (depan) untuk auto isi nama &amp; no. K/P. Boleh skip dan isi manual.</p>
+      <p class="muted">Snap gambar MyKad (depan &amp; belakang) untuk auto isi nama, no. K/P &amp; alamat. Boleh skip dan isi manual.</p>
       <label>Gambar MyKad (Depan — nama &amp; no. K/P)</label>
       <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" />
       <p id="status_depan" class="muted"></p>
+      <label>Gambar MyKad (Belakang — alamat)</label>
+      <input id="ic_belakang" type="file" accept="image/*" capture="environment" onchange="scanIc('belakang','ic_belakang','status_belakang')" />
+      <p id="status_belakang" class="muted"></p>
     </div>
     <div class="card">
       <h2>Ambil Nombor Giliran</h2>
