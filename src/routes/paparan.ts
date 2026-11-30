@@ -9,8 +9,8 @@ export const paparanRoute = new Hono<{ Bindings: Env }>();
 // (tanpa reload penuh, supaya bunyi/suara tak terputus-putus).
 paparanRoute.get('/paparan/status', async (c) => {
   const db = sql(c.env);
-  const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
-  const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
+  const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   return c.json({
     no_giliran: dipanggil.length ? (dipanggil[0].no_giliran as number) : null,
     nama: dipanggil.length ? (dipanggil[0].nama as string) : null,
@@ -21,8 +21,8 @@ paparanRoute.get('/paparan/status', async (c) => {
 paparanRoute.get('/paparan', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
-  const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
-  const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`;
+  const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   const nomborAwal = dipanggil.length ? (dipanggil[0].no_giliran as number) : null;
   const menungguAwal = menunggu[0].n as number;
 

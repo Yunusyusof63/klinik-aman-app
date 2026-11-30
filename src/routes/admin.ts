@@ -97,8 +97,8 @@ adminRoute.use('/admin/*', requireAuth);
 adminRoute.get('/admin', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
-  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp FROM pesakit_giliran WHERE status = 'menunggu' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY no_giliran ASC`;
-  const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND dicipta_pada::date = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY no_giliran ASC`;
+  const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
 
   const senarai = menunggu.map((r: any) => `
