@@ -205,7 +205,7 @@ export function baseStyles(): string {
        beralih (fade out) ke laman sebenar. Guna animation-delay supaya tiada
        JavaScript diperlukan; "visibility:hidden" di hujung animasi pastikan
        ia tak ganggu paparan/klik selepas itu. */
-    .splash { position:fixed; inset:0; z-index:9999; background:var(--brand-dark); display:flex; align-items:center; justify-content:center; padding:24px; animation:splash-keluar .5s ease forwards; animation-delay:1s; }
+    .splash { position:fixed; inset:0; z-index:9999; background:var(--brand-dark); display:flex; align-items:center; justify-content:center; padding:24px; animation:splash-keluar .5s ease forwards; animation-delay:2s; }
     .splash img { max-width:62%; max-height:42%; object-fit:contain; }
     .splash-teks { color:#fff; font-size:1.25rem; font-weight:800; letter-spacing:.01em; text-align:center; }
     @keyframes splash-keluar { from { opacity:1; visibility:visible; } to { opacity:0; visibility:hidden; } }
