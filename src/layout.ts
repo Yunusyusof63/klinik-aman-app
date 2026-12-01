@@ -192,12 +192,15 @@ export function baseStyles(): string {
        skrin komputer dengan selesa, tanpa ubah apa-apa pada paparan telefon
        (media query ni hanya aktif bila skrin cukup lebar). */
     @media (min-width: 700px) {
-      .wrap { max-width:760px; padding-left:28px; padding-right:28px; }
-      .bottom-nav2 { max-width:760px; }
+      .wrap { max-width:none; padding-left:32px; padding-right:32px; }
+      .bottom-nav2 { max-width:none; }
+      .nav-bar { margin-left:-32px; margin-right:-32px; }
+      .dash2-header { margin-left:-32px; margin-right:-32px; }
     }
     @media (min-width: 1100px) {
-      .wrap { max-width:1040px; padding-left:36px; padding-right:36px; }
-      .bottom-nav2 { max-width:1040px; }
+      .wrap { padding-left:56px; padding-right:56px; }
+      .nav-bar { margin-left:-56px; margin-right:-56px; }
+      .dash2-header { margin-left:-56px; margin-right:-56px; }
     }
 
     /* Skrin pembuka (splash) — bila pautan klinik dibuka, papar logo klinik
