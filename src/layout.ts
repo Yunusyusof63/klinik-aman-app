@@ -184,6 +184,21 @@ export function baseStyles(): string {
     .lang-toggle a { color:rgba(255,255,255,.6); text-decoration:none; padding:3px 7px; border-radius:14px; }
     .lang-toggle a.aktif { background:rgba(255,255,255,.95); color:var(--brand-dark); }
     .lang-toggle span { color:rgba(255,255,255,.4); }
+
+    /* Reka bentuk asal sistem ni ikut lebar telefon (max-width:480px) — bila
+       dibuka di skrin komputer, ia nampak kecil terperuk di tengah dengan
+       banyak ruang kosong di kiri-kanan. Pada skrin lebih lebar, lebarkan
+       kandungan (.wrap) & bar bawah (.bottom-nav2) supaya ia "penuhkan"
+       skrin komputer dengan selesa, tanpa ubah apa-apa pada paparan telefon
+       (media query ni hanya aktif bila skrin cukup lebar). */
+    @media (min-width: 700px) {
+      .wrap { max-width:760px; padding-left:28px; padding-right:28px; }
+      .bottom-nav2 { max-width:760px; }
+    }
+    @media (min-width: 1100px) {
+      .wrap { max-width:1040px; padding-left:36px; padding-right:36px; }
+      .bottom-nav2 { max-width:1040px; }
+    }
   </style>`;
 }
 
