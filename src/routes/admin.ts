@@ -43,6 +43,29 @@ function sapaanMasa(): string {
   return 'Selamat Malam';
 }
 
+// Tarikh penuh Bahasa Melayu ikut zon waktu Malaysia (UTC+8, tiada DST jadi
+// selamat guna offset tetap — teknik sama seperti kehadiran tester sistem lain).
+function tarikhMalaysiaPenuh(): string {
+  const HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
+  const BULAN = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+  const my = new Date(Date.now() + 8 * 3600000);
+  return `${HARI[my.getUTCDay()]}, ${my.getUTCDate()} ${BULAN[my.getUTCMonth()]} ${my.getUTCFullYear()}`;
+}
+
+// Ikon tambahan untuk reka bentuk papan pemuka baharu (header jenama, loceng,
+// grid menu, nav bawah) — gaya sama (garis tunggal) seperti ikonNav/ikonStat.
+const ikon2 = {
+  logoKlinik: svgIkon('<path d="M12 3v7M8 7h8"/><rect x="5" y="10" width="14" height="10" rx="2"/>'),
+  loceng: svgIkon('<path d="M6 10a6 6 0 0 1 12 0c0 4 1.5 5.5 2 6H4c.5-.5 2-2 2-6Z"/><path d="M10 19a2 2 0 0 0 4 0"/>'),
+  nadi: svgIkon('<path d="M2 12h4l2-7 3 14 2-7h9"/>'),
+  megafon: svgIkon('<path d="M3 10v4h3l7 4V6l-7 4H3Z"/><path d="M16 9a4 4 0 0 1 0 6"/>'),
+  rumah: svgIkon('<path d="M4 11.5 12 5l8 6.5"/><path d="M6 10v9h12v-9"/>'),
+  carta: svgIkon('<line x1="5" y1="20" x2="5" y2="11"/><line x1="12" y1="20" x2="12" y2="6"/><line x1="19" y1="20" x2="19" y2="15"/>'),
+  profil: svgIkon('<circle cx="12" cy="8" r="3.5"/><path d="M5 20c0-3.9 3.1-7 7-7s7 3.1 7 7"/>'),
+  daftar: svgIkon('<rect x="5" y="4" width="14" height="17" rx="2"/><path d="M9 10h6M9 14h6"/><path d="M9 7h1"/>'),
+  temujanji: svgIkon('<rect x="4" y="5" width="16" height="15" rx="2"/><line x1="4" y1="10" x2="20" y2="10"/><line x1="8" y1="3" x2="8" y2="7"/><line x1="16" y1="3" x2="16" y2="7"/>'),
+};
+
 // Tukar no. telefon tempatan (cth. 012-3456789) kepada format antarabangsa
 // tanpa simbol, untuk pautan wa.me (cth. 60123456789).
 function noTelefonWa(noTelefon: string): string {
@@ -176,10 +199,52 @@ adminRoute.get('/admin', async (c) => {
     </div>
   ` : '<p class="muted" style="text-align:center;padding:20px 0;margin:0;">Tiada pesakit sedang dilayan.</p>';
 
+  // Baris gabungan untuk kad "Pengurusan Giliran" — pesakit sedang dilayan
+  // (jika ada) diletak dahulu, diikuti baki senarai menunggu, dihadkan 4 baris
+  // supaya kad tak terlalu panjang (senarai penuh kekal di bawah).
+  const girlianRingkas = [
+    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, status: 'dipanggil' as const }] : []),
+    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, status: 'menunggu' as const })),
+  ].slice(0, 4);
+
+  const girlianRingkasHtml = girlianRingkas.length
+    ? girlianRingkas
+        .map(
+          (r) => `
+    <div class="giliran2-row">
+      <span class="giliran2-no">#${r.no_giliran}</span>
+      <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
+      <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? 'Sedang Dilayan' : 'Menunggu'}</span>
+      ${
+        r.status === 'dipanggil'
+          ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">Selesai</button></form>`
+          : `<form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>`
+      }
+    </div>`
+        )
+        .join('')
+    : '<p class="muted" style="padding:8px 0;">Tiada pesakit dalam giliran hari ini.</p>';
+
+  const panggilSeterusnyaId = menunggu.length ? menunggu[0].id : null;
+
   const body = `
-    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <details class="nav-bar">
-      <summary>&#9776; Menu</summary>
+    <style>.ribbon{display:none}.wrap{padding-top:0;padding-bottom:84px}</style>
+    <div class="dash2-header">
+      <div class="dash2-brand">
+        <div class="dash2-brand-mark">${ikon2.logoKlinik}</div>
+        <div class="dash2-brand-text">
+          <b>${escapeHtml(tetapan.nama_klinik)}</b>
+          <span>Sistem Pengurusan Klinik</span>
+        </div>
+      </div>
+      <div class="dash2-actions">
+        <span class="dash2-bell">${ikon2.loceng}${stokRendah.length ? `<span class="dash2-bell-badge">${stokRendah.length}</span>` : ''}</span>
+        <a href="javascript:void(0)" onclick="document.getElementById('menuUtama').open=true" class="dash2-avatar" style="text-decoration:none;color:#fff;">A</a>
+      </div>
+    </div>
+
+    <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
+      <summary>&#9776; Menu Penuh</summary>
       <div class="nav-menu-list">
         <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>Log keluar</a>
         <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>Tetapan Klinik</a>
@@ -196,85 +261,75 @@ adminRoute.get('/admin', async (c) => {
       </div>
     </details>
 
-    <p class="greeting">${sapaanMasa()}</p>
-    <p class="muted" style="margin:0 0 16px;">Ringkasan klinik hari ini</p>
+    <div class="dash2-welcome">
+      <div>
+        <h1 style="margin:0;">Selamat Datang, Admin</h1>
+        <div class="dash2-welcome-date">${ikon2.temujanji}<span>${tarikhMalaysiaPenuh()}</span></div>
+      </div>
+      <div class="dash2-pulse">${ikon2.nadi}</div>
+    </div>
 
-    <div class="stat-grid">
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-purple">${ikonStat.menunggu}</div>
-        <div class="stat-text">
-          <p class="stat-label">Menunggu Sekarang</p>
-          <p class="stat-value">${menunggu.length}</p>
-        </div>
+    <div class="stat-grid2">
+      <div class="stat-card2 stat-card2-brand">
+        <p class="stat-card2-label">${ikonStat.pesakit} Pesakit Hari Ini</p>
+        <p class="stat-card2-value">${pesakitHariIni[0].n}</p>
       </div>
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-blue">${ikonStat.pesakit}</div>
-        <div class="stat-text">
-          <p class="stat-label">Pesakit Hari Ini</p>
-          <p class="stat-value">${pesakitHariIni[0].n}</p>
-        </div>
+      <div class="stat-card2 stat-card2-gold">
+        <p class="stat-card2-label">${ikonStat.menunggu} Menunggu</p>
+        <p class="stat-card2-value">${menunggu.length}</p>
       </div>
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-orange">${ikonStat.wang}</div>
-        <div class="stat-text">
-          <p class="stat-label">Pendapatan Hari Ini</p>
-          <p class="stat-value">RM ${Number(pendapatanHariIni[0].jumlah).toFixed(0)}</p>
-        </div>
+      <div class="stat-card2 stat-card2-teal">
+        <p class="stat-card2-label">${ikonStat.pesakit} Sedang Dilayan</p>
+        <p class="stat-card2-value">${sedang ? 1 : 0}</p>
       </div>
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-pink">${ikonStat.selesai}</div>
-        <div class="stat-text">
-          <p class="stat-label">Selesai Hari Ini</p>
-          <p class="stat-value">${selesaiHariIni[0].n}</p>
-        </div>
+      <div class="stat-card2 stat-card2-green">
+        <p class="stat-card2-label">${ikonStat.selesai} Selesai</p>
+        <p class="stat-card2-value">${selesaiHariIni[0].n}</p>
       </div>
-      <a class="stat-card" href="/admin/ubat" style="text-decoration:none;color:inherit;">
-        <div class="stat-icon ${stokRendah.length ? 'stat-icon-red' : 'stat-icon-green'}">${ikonStat.ubat}</div>
-        <div class="stat-text">
-          <p class="stat-label">Stok Ubat Rendah</p>
-          <p class="stat-value">${stokRendah.length}</p>
-        </div>
-      </a>
-      <div class="stat-card">
-        <div class="stat-icon stat-icon-cyan">${ikonStat.purataMasa}</div>
-        <div class="stat-text">
-          <p class="stat-label">Purata Masa Tunggu</p>
-          <p class="stat-value">${purataTunggu > 0 ? purataTunggu + ' min' : '-'}</p>
-        </div>
-      </div>
+    </div>
+
+    <div class="dash2-section-head">
+      <h2>Pengurusan Giliran</h2>
+      <a href="#senarai-menunggu">Lihat Semua &rsaquo;</a>
+    </div>
+    <div class="dash2-card-body">
+      ${girlianRingkasHtml}
+      ${
+        panggilSeterusnyaId
+          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"><button type="submit" class="btn-panggil-semua">${ikon2.megafon}Panggil Seterusnya</button></form>`
+          : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}Tiada Pesakit Menunggu</button>`
+      }
+    </div>
+
+    <h2>Menu Pengurusan</h2>
+    <div class="menu2-grid">
+      <a class="menu2-item" href="/admin/pelanggan"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.pelanggan}</span>Pesakit</a>
+      <a class="menu2-item" href="/giliran"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.daftar}</span>Pendaftaran</a>
+      <a class="menu2-item" href="/paparan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.paparan}</span>Giliran</a>
+      <a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>Rekod Rawatan</a>
+      <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>Doktor &amp; Staf</a>
+      <div class="menu2-item" style="opacity:.6;"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>Temujanji<span class="soon">Akan datang</span></span></div>
+      <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>Farmasi</a>
+      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>Laporan</a>
+    </div>
+
+    <div class="card" id="senarai-menunggu">
+      <h2 style="margin-top:0;">Senarai Menunggu Penuh (${menunggu.length})</h2>
+      ${senarai}
     </div>
 
     <div class="dark-card">
-      <h2 style="color:#fff;margin-top:0;">Sedang Dilayan (${sedang ? 1 : 0})</h2>
+      <h2 style="color:#fff;margin-top:0;">Sedang Dilayan — Tindakan Lanjut</h2>
       ${sedangBody}
     </div>
 
-    <div class="card">
-      <h2 style="margin-top:0;">Pecahan Status Hari Ini</h2>
-      ${(() => {
-        const jumlahSemua = Math.max(1, menunggu.length + (sedang ? 1 : 0) + selesaiHariIni[0].n);
-        const pMenunggu = (menunggu.length / jumlahSemua) * 100;
-        const pDipanggil = ((sedang ? 1 : 0) / jumlahSemua) * 100;
-        const pSelesai = (selesaiHariIni[0].n / jumlahSemua) * 100;
-        return `
-        <div class="status-bar">
-          ${menunggu.length ? `<div style="flex:${pMenunggu};background:var(--gold);"></div>` : ''}
-          ${sedang ? `<div style="flex:${pDipanggil};background:var(--teal);"></div>` : ''}
-          ${selesaiHariIni[0].n ? `<div style="flex:${pSelesai};background:var(--brand);"></div>` : ''}
-        </div>
-        <div class="status-legend">
-          <span><i style="background:var(--gold);"></i>Menunggu (${menunggu.length})</span>
-          <span><i style="background:var(--teal);"></i>Sedang Dilayan (${sedang ? 1 : 0})</span>
-          <span><i style="background:var(--brand);"></i>Selesai (${selesaiHariIni[0].n})</span>
-        </div>`;
-      })()}
-    </div>
-
-    <div class="card">
-      <h2>Senarai Menunggu (${menunggu.length})</h2>
-      ${senarai}
-    </div>
-    <a class="fab" href="/giliran" title="Daftar Pelanggan Baru">+</a>
+    <nav class="bottom-nav2">
+      <a href="/admin" class="active">${ikon2.rumah}Utama</a>
+      <a href="/admin/pelanggan">${ikonNav.pelanggan}Pesakit</a>
+      <a href="/paparan">${ikonNav.paparan}Giliran</a>
+      <a href="/admin/akaun">${ikon2.carta}Laporan</a>
+      <a href="/admin/tetapan">${ikon2.profil}Profil</a>
+    </nav>
   `;
   return c.html(page({ title: 'Admin', appName: tetapan.nama_klinik, body, refresh: 20 }));
 });

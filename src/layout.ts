@@ -119,6 +119,64 @@ export function baseStyles(): string {
     .status-bar { display:flex; height:10px; border-radius:6px; overflow:hidden; background:var(--line); margin:4px 0 12px; }
     .status-legend { display:flex; flex-wrap:wrap; gap:12px; font-size:.8rem; color:var(--muted); }
     .status-legend i { display:inline-block; width:9px; height:9px; border-radius:50%; margin-right:5px; vertical-align:middle; }
+
+    /* Papan pemuka gaya baharu — header jenama kaya + kad statistik 4 warna
+       + jadual giliran + grid menu + nav bawah tetap. Guna palet sedia ada
+       sahaja (--brand/--brand-dark/--gold/--teal), tiada warna baharu. */
+    .dash2-header { background:linear-gradient(135deg, var(--brand) 0%, var(--brand-dark) 100%); color:#fff; padding:18px 16px 22px; display:flex; align-items:center; justify-content:space-between; gap:10px; margin:0 -16px; }
+    .dash2-brand { display:flex; align-items:center; gap:11px; min-width:0; }
+    .dash2-brand-mark { flex:none; width:38px; height:38px; border-radius:11px; background:rgba(255,255,255,.16); display:flex; align-items:center; justify-content:center; }
+    .dash2-brand-mark svg { width:21px; height:21px; }
+    .dash2-brand-text b { display:block; font-size:1.02rem; font-weight:800; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .dash2-brand-text span { display:block; font-size:.68rem; color:rgba(255,255,255,.7); font-weight:500; }
+    .dash2-actions { display:flex; align-items:center; gap:10px; flex:none; }
+    .dash2-bell { position:relative; width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.14); display:flex; align-items:center; justify-content:center; }
+    .dash2-bell svg { width:17px; height:17px; }
+    .dash2-bell-badge { position:absolute; top:-3px; right:-3px; background:var(--danger); color:#fff; font-size:.6rem; font-weight:800; min-width:15px; height:15px; border-radius:8px; display:flex; align-items:center; justify-content:center; padding:0 3px; }
+    .dash2-avatar { width:34px; height:34px; border-radius:50%; background:rgba(255,255,255,.18); display:flex; align-items:center; justify-content:center; font-weight:800; font-size:.92rem; }
+
+    .dash2-welcome { display:flex; align-items:flex-start; justify-content:space-between; gap:10px; margin:18px 0 14px; }
+    .dash2-welcome h1 { margin:0 0 3px; }
+    .dash2-welcome-date { display:flex; align-items:center; gap:6px; font-size:.86rem; color:var(--muted); font-weight:600; }
+    .dash2-welcome-date svg { width:15px; height:15px; flex:none; }
+    .dash2-pulse { flex:none; width:40px; height:40px; color:var(--brand-pale); opacity:.9; }
+
+    .stat-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+    .stat-card2 { border-radius:14px; padding:14px; }
+    .stat-card2-label { display:flex; align-items:center; gap:6px; font-size:.76rem; font-weight:700; margin:0 0 8px; }
+    .stat-card2-label svg { width:15px; height:15px; }
+    .stat-card2-value { font-size:1.6rem; font-weight:800; letter-spacing:-.01em; }
+    .stat-card2-brand { background:var(--brand-dark); color:#fff; }
+    .stat-card2-brand .stat-card2-label { color:rgba(255,255,255,.8); }
+    .stat-card2-gold { background:var(--gold-pale); color:var(--gold); }
+    .stat-card2-teal { background:var(--teal-pale); color:var(--teal); }
+    .stat-card2-green { background:var(--brand-pale); color:var(--brand); }
+
+    .dash2-section-head { background:var(--brand-dark); color:#fff; border-radius:16px 16px 0 0; padding:13px 16px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
+    .dash2-section-head h2 { margin:0; color:#fff; font-size:.98rem; }
+    .dash2-section-head a { color:rgba(255,255,255,.85); font-size:.8rem; font-weight:700; text-decoration:none; }
+    .dash2-card-body { background:var(--surface); border:1px solid var(--line); border-top:none; border-radius:0 0 16px 16px; padding:6px 16px 16px; margin-bottom:16px; }
+    .giliran2-row { display:flex; align-items:center; gap:8px; padding:11px 0; border-bottom:1px solid var(--line); font-size:.86rem; }
+    .giliran2-row:last-of-type { border-bottom:none; }
+    .giliran2-no { flex:none; width:44px; font-weight:800; color:var(--brand-dark); }
+    .giliran2-nama { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .giliran2-row form, .giliran2-row button { margin:0; }
+    .giliran2-row button { padding:6px 13px; font-size:.78rem; }
+    .btn-panggil-semua { width:100%; background:var(--gold); color:var(--brand-dark); margin:12px 0 2px; padding:12px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:7px; }
+    .btn-panggil-semua svg { width:16px; height:16px; }
+    .btn-panggil-semua:hover { background:#C9971F; }
+
+    .menu2-grid { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
+    .menu2-item { display:flex; align-items:center; gap:10px; background:var(--surface); border:1px solid var(--line); border-radius:13px; padding:12px; text-decoration:none; color:var(--ink); font-weight:700; font-size:.88rem; box-shadow:0 2px 10px rgba(11,107,79,.05); }
+    .menu2-item-icon { flex:none; width:34px; height:34px; border-radius:10px; display:flex; align-items:center; justify-content:center; }
+    .menu2-item-icon svg { width:16px; height:16px; }
+    .menu2-item span.soon { display:block; font-size:.62rem; font-weight:600; color:var(--muted); margin-top:1px; }
+
+    .bottom-nav2 { position:fixed; left:0; right:0; bottom:0; background:var(--surface); border-top:1px solid var(--line); display:flex; max-width:480px; margin:0 auto; box-shadow:0 -4px 18px rgba(6,61,46,.08); z-index:40; }
+    .bottom-nav2 a { flex:1; display:flex; flex-direction:column; align-items:center; gap:3px; padding:9px 4px 11px; text-decoration:none; color:var(--muted); font-size:.64rem; font-weight:700; }
+    .bottom-nav2 a svg { width:19px; height:19px; }
+    .bottom-nav2 a.active { color:var(--brand); }
+    .bottom-nav2 a.active svg { color:var(--brand); }
   </style>`;
 }
 
