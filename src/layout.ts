@@ -142,15 +142,25 @@ export function baseStyles(): string {
     .dash2-pulse { flex:none; width:40px; height:40px; color:var(--brand-pale); opacity:.9; }
 
     .stat-grid2 { display:grid; grid-template-columns:1fr 1fr; gap:10px; margin-bottom:16px; }
-    .stat-card2 { border-radius:14px; padding:14px; }
-    .stat-card2-label { display:flex; align-items:center; gap:6px; font-size:.76rem; font-weight:700; margin:0 0 8px; }
-    .stat-card2-label svg { width:15px; height:15px; }
-    .stat-card2-value { font-size:1.6rem; font-weight:800; letter-spacing:-.01em; }
-    .stat-card2-brand { background:var(--brand-dark); color:#fff; }
-    .stat-card2-brand .stat-card2-label { color:rgba(255,255,255,.8); }
-    .stat-card2-gold { background:var(--gold-pale); color:var(--gold); }
+    .stat-card2 { position:relative; overflow:hidden; border-radius:16px; padding:14px 14px 32px; isolation:isolate; }
+    .stat-card2 > * { position:relative; z-index:1; }
+    .stat-card2-icon-badge { width:38px; height:38px; border-radius:50%; display:flex; align-items:center; justify-content:center; color:#fff; margin-bottom:8px; }
+    .stat-card2-icon-badge svg { width:19px; height:19px; }
+    .stat-card2-label { font-size:.78rem; font-weight:700; margin:0 0 6px; }
+    .stat-card2-value { font-size:1.7rem; font-weight:800; letter-spacing:-.01em; }
+    .stat-card2::after { content:''; position:absolute; left:-10%; right:-10%; bottom:-6px; height:38px; background-repeat:repeat-x; background-size:200px 38px; opacity:.55; z-index:0; }
+    .stat-card2-brand { background:var(--brand-pale); color:var(--brand-dark); }
+    .stat-card2-brand .stat-card2-icon-badge { background:var(--brand-dark); }
+    .stat-card2-brand::after { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 38'%3E%3Cpath d='M0,20 C30,38 70,2 100,20 C130,38 170,2 200,20 L200,38 L0,38 Z' fill='%230B6B4F'/%3E%3C/svg%3E"); }
+    .stat-card2-gold { background:var(--gold-pale); color:#7A5A14; }
+    .stat-card2-gold .stat-card2-icon-badge { background:var(--gold); }
+    .stat-card2-gold::after { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 38'%3E%3Cpath d='M0,20 C30,38 70,2 100,20 C130,38 170,2 200,20 L200,38 L0,38 Z' fill='%23AD7F1C'/%3E%3C/svg%3E"); }
     .stat-card2-teal { background:var(--teal-pale); color:var(--teal); }
+    .stat-card2-teal .stat-card2-icon-badge { background:var(--teal); }
+    .stat-card2-teal::after { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 38'%3E%3Cpath d='M0,20 C30,38 70,2 100,20 C130,38 170,2 200,20 L200,38 L0,38 Z' fill='%230B5566'/%3E%3C/svg%3E"); }
     .stat-card2-green { background:var(--brand-pale); color:var(--brand); }
+    .stat-card2-green .stat-card2-icon-badge { background:var(--brand); }
+    .stat-card2-green::after { background-image:url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 200 38'%3E%3Cpath d='M0,20 C30,38 70,2 100,20 C130,38 170,2 200,20 L200,38 L0,38 Z' fill='%230B6B4F'/%3E%3C/svg%3E"); }
 
     .dash2-section-head { background:var(--brand-dark); color:#fff; border-radius:16px 16px 0 0; padding:13px 16px; display:flex; align-items:center; justify-content:space-between; gap:8px; }
     .dash2-section-head h2 { margin:0; color:#fff; font-size:.98rem; }
