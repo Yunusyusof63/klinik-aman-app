@@ -323,8 +323,12 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             statusBadge.textContent = statusLabelMap[data.status] || data.status;
             statusBadge.className = 'badge badge-' + data.status;
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
+              // Bunyi loceng + panggilan suara diulang 2 kali (dengan jeda
+              // ~3.5 saat antara ulangan) supaya pelanggan lebih pasti
+              // perasan giliran dia dipanggil, bukan sekali je terus senyap.
               bunyikanLoceng();
               setTimeout(sebutGiliranSaya, 500);
+              setTimeout(function () { bunyikanLoceng(); setTimeout(sebutGiliranSaya, 500); }, 3500);
             }
             if (data.status !== 'menunggu') {
               bakiWrap.style.display = 'none';
