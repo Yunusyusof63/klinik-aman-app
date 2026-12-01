@@ -247,7 +247,7 @@ adminRoute.get('/admin', async (c) => {
       <div class="dash2-actions">
         ${butangTukarBahasa(lang, c.req.path)}
         <span class="dash2-bell">${ikon2.loceng}${stokRendah.length ? `<span class="dash2-bell-badge">${stokRendah.length}</span>` : ''}</span>
-        <a href="javascript:void(0)" onclick="document.getElementById('menuUtama').open=true" class="dash2-avatar" style="text-decoration:none;color:#fff;">A</a>
+        <a href="#menuUtama" onclick="document.getElementById('menuUtama').open=true;return false;" class="dash2-avatar" style="text-decoration:none;color:#fff;">A</a>
       </div>
     </div>
 
