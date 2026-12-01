@@ -271,23 +271,19 @@ adminRoute.get('/admin', async (c) => {
 
     <div class="stat-grid2">
       <div class="stat-card2 stat-card2-brand">
-        <span class="stat-card2-icon-badge">${ikonStat.pesakit}</span>
-        <p class="stat-card2-label">Pesakit Hari Ini</p>
+        <p class="stat-card2-label">${ikonStat.pesakit} Pesakit Hari Ini</p>
         <p class="stat-card2-value">${pesakitHariIni[0].n}</p>
       </div>
       <div class="stat-card2 stat-card2-gold">
-        <span class="stat-card2-icon-badge">${ikonStat.menunggu}</span>
-        <p class="stat-card2-label">Menunggu</p>
+        <p class="stat-card2-label">${ikonStat.menunggu} Menunggu</p>
         <p class="stat-card2-value">${menunggu.length}</p>
       </div>
       <div class="stat-card2 stat-card2-teal">
-        <span class="stat-card2-icon-badge">${ikon2.nadi}</span>
-        <p class="stat-card2-label">Sedang Dirawat</p>
+        <p class="stat-card2-label">${ikonStat.pesakit} Sedang Dilayan</p>
         <p class="stat-card2-value">${sedang ? 1 : 0}</p>
       </div>
       <div class="stat-card2 stat-card2-green">
-        <span class="stat-card2-icon-badge">${ikonStat.selesai}</span>
-        <p class="stat-card2-label">Selesai</p>
+        <p class="stat-card2-label">${ikonStat.selesai} Selesai</p>
         <p class="stat-card2-value">${selesaiHariIni[0].n}</p>
       </div>
     </div>
