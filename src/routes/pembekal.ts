@@ -84,7 +84,7 @@ pembekalRoute.get('/pembekal/:token', async (c) => {
   const token = c.req.param('token');
   const pembekal = await cariPembekal(c.env, token);
   if (!pembekal) {
-    return c.html(page({ title: t(lang, 'Pautan Tidak Sah'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila hubungi klinik untuk pautan yang betul.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Pautan Tidak Sah'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila hubungi klinik untuk pautan yang betul.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
@@ -112,7 +112,7 @@ pembekalRoute.get('/pembekal/:token', async (c) => {
     </form>
     ${skripResit(lang)}
   `;
-  return c.html(page({ title: t(lang, 'Portal Pembekal'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Portal Pembekal'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 pembekalRoute.post('/pembekal/:token/ocr', async (c) => {
@@ -137,7 +137,7 @@ pembekalRoute.post('/pembekal/:token/hantar', async (c) => {
   const token = c.req.param('token');
   const pembekal = await cariPembekal(c.env, token);
   if (!pembekal) {
-    return c.html(page({ title: t(lang, 'Pautan Tidak Sah'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Pautan Tidak Sah'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const db = sql(c.env);
   const form = await c.req.formData();
@@ -156,7 +156,7 @@ pembekalRoute.post('/pembekal/:token/hantar', async (c) => {
   if (items.length === 0) {
     return c.html(page({
       title: t(lang, 'Ralat'),
-      appName: tetapan.nama_klinik,
+      appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url,
       body: `<p style="text-align:center;">${t(lang, 'Tiada item dihantar. Sila kembali dan tambah sekurang-kurangnya satu item.')}</p><p class="top-link" style="text-align:center;"><a href="/pembekal/${token}">${t(lang, 'Kembali')}</a></p>`,
       lang,
       langToggleHtml: butangTukarBahasa(lang, c.req.path),
@@ -188,5 +188,5 @@ pembekalRoute.post('/pembekal/:token/hantar', async (c) => {
       <a class="btn btn-secondary" href="/pembekal/${token}">${t(lang, 'Hantar Resit Lain')}</a>
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Resit Dihantar'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Resit Dihantar'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

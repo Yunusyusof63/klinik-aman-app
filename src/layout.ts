@@ -199,6 +199,19 @@ export function baseStyles(): string {
       .wrap { max-width:1040px; padding-left:36px; padding-right:36px; }
       .bottom-nav2 { max-width:1040px; }
     }
+
+    /* Skrin pembuka (splash) — bila pautan klinik dibuka, papar logo klinik
+       di atas latar warna tema klinik, penuh skrin, selama ~1 saat, sebelum
+       beralih (fade out) ke laman sebenar. Guna animation-delay supaya tiada
+       JavaScript diperlukan; "visibility:hidden" di hujung animasi pastikan
+       ia tak ganggu paparan/klik selepas itu. */
+    .splash { position:fixed; inset:0; z-index:9999; background:var(--brand-dark); display:flex; align-items:center; justify-content:center; padding:24px; animation:splash-keluar .5s ease forwards; animation-delay:1s; }
+    .splash img { max-width:62%; max-height:42%; object-fit:contain; }
+    .splash-teks { color:#fff; font-size:1.25rem; font-weight:800; letter-spacing:.01em; text-align:center; }
+    @keyframes splash-keluar { from { opacity:1; visibility:visible; } to { opacity:0; visibility:hidden; } }
+    @media (prefers-reduced-motion: reduce) {
+      .splash { animation-duration:.01s; }
+    }
   </style>`;
 }
 
@@ -221,8 +234,16 @@ function tandaJenama(): string {
   </svg>`;
 }
 
-export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string }): string {
+export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string; logoUrl?: string | null }): string {
   const lang = opts.lang || 'bm';
+  // Skrin pembuka tak dipaparkan pada laman yang auto-refresh sendiri (cth.
+  // papan pemuka admin, refresh:20) supaya splash tak berulang setiap kali
+  // laman reload sendiri — hanya pada pembukaan laman yang sebenar.
+  const splashHtml = opts.refresh ? '' : `<div class="splash" aria-hidden="true">${
+    opts.logoUrl
+      ? `<img src="${escapeHtml(opts.logoUrl)}" alt="" />`
+      : `<div class="splash-teks">${escapeHtml(opts.appName)}</div>`
+  }</div>`;
   return `<!DOCTYPE html>
 <html lang="${lang === 'en' ? 'en' : 'ms'}">
 <head>
@@ -236,6 +257,7 @@ ${opts.refresh ? `<meta http-equiv="refresh" content="${opts.refresh}" />` : ''}
 ${baseStyles()}
 </head>
 <body>
+${splashHtml}
 <div class="ribbon">${tandaJenama()}<span class="ribbon-nama">${escapeHtml(opts.appName)}</span>${opts.langToggleHtml || ''}</div>
 <div class="wrap">${opts.body}</div>
 </body>

@@ -32,7 +32,7 @@ app.get('/', async (c) => {
       <a class="btn btn-secondary" href="/admin/login" style="margin:0;">Admin</a>
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Utama'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, '/') }));
+  return c.html(page({ title: t(lang, 'Utama'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, '/') }));
 });
 
 // Tukar bahasa (BM/English) — simpan pilihan dalam cookie "bahasa" (bukan

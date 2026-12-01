@@ -22,7 +22,7 @@ giliranRoute.get('/resit/:noResit', async (c) => {
     WHERE b.no_resit = ${noResit}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai atau pautan tidak sah.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai atau pautan tidak sah.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const tarikh = new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(r.dicipta_pada));
@@ -128,7 +128,7 @@ giliranRoute.get('/giliran', async (c) => {
     </div>
     ${ocrScript(lang)}
   `;
-  return c.html(page({ title: t(lang, 'Ambil Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Ambil Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/giliran/ocr-ic', async (c) => {
@@ -517,7 +517,7 @@ giliranRoute.post('/giliran', async (c) => {
       <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/${noTelefonWa(no_telefon)}?text=${encodeURIComponent(mesejWa)}" target="_blank">${t(lang, '💬 Simpan ke WhatsApp Saya')}</a>
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // Pautan peribadi pelanggan (disimpan sekali, guna selama-lamanya). Buka
@@ -530,7 +530,7 @@ giliranRoute.get('/p/:token', async (c) => {
   const db = sql(c.env);
   const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
   if (profilRows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const profil = profilRows[0] as any;
   const aktif = await db`
@@ -583,7 +583,7 @@ giliranRoute.get('/p/:token', async (c) => {
   const body = `
     ${kad}
   `;
-  return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/p/:token/ambil', async (c) => {
@@ -596,7 +596,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const db = sql(c.env);
   const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
   if (profilRows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const profil = profilRows[0] as any;
   // Langkah selamat — elak nombor berganda kalau butang ditekan dua kali /
@@ -618,7 +618,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
-  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
@@ -649,7 +649,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const db = sql(c.env);
   const rows = await db`SELECT no_giliran, nama, status FROM pesakit_giliran WHERE id = ${id}`;
   if (rows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Rekod tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p>${t(lang, 'Rekod tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
@@ -659,5 +659,5 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const body = `
     ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
-  return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

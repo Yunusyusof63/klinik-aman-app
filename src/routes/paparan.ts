@@ -112,5 +112,5 @@ paparanRoute.get('/paparan', async (c) => {
     })();
     </script>
   `;
-  return c.html(page({ title: t(lang, 'Paparan Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Paparan Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

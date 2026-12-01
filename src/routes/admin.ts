@@ -121,7 +121,7 @@ adminRoute.get('/admin/login', async (c) => {
       </form>
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/login', async (c) => {
@@ -154,7 +154,7 @@ adminRoute.post('/admin/login', async (c) => {
         </form>
       </div>
     `;
-    return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   c.header('Set-Cookie', setCookie('admin_sesi', token));
   return c.redirect('/admin');
@@ -339,7 +339,7 @@ adminRoute.get('/admin', async (c) => {
       <a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>
     </nav>
   `;
-  return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/panggil/:id', async (c) => {
@@ -406,7 +406,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Senarai Pelanggan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Senarai Pelanggan'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/pelanggan/:id', async (c) => {
@@ -416,7 +416,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const id = c.req.param('id');
   const rows = await db`SELECT id, nama, no_kp, no_telefon, alamat, token, dicipta_pada FROM pesakit_profil WHERE id = ${id}`;
   if (rows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Pelanggan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p>${t(lang, 'Pelanggan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const p = rows[0] as any;
   const url = new URL(c.req.url);
@@ -464,7 +464,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       ${senaraiLawatan}
     </div>
   `;
-  return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.use('/admin/staff', requireOwner);
@@ -518,7 +518,7 @@ adminRoute.get('/admin/staff', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Admin — Staff'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Admin — Staff'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/staff', async (c) => {
@@ -661,7 +661,7 @@ adminRoute.get('/admin/akaun', async (c) => {
       ${senaraiPerbelanjaan}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Akaun Klinik'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Akaun Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/akaun', async (c) => {
@@ -733,7 +733,7 @@ adminRoute.get('/admin/doktor', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Doktor'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Doktor'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/doktor', async (c) => {
@@ -823,7 +823,7 @@ adminRoute.get('/admin/ubat', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Stok Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Stok Ubat'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/ubat', async (c) => {
@@ -928,7 +928,7 @@ adminRoute.get('/admin/supplier', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Pembekal'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Pembekal'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/supplier', async (c) => {
@@ -996,7 +996,7 @@ adminRoute.get('/admin/pembekalan', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/pembekalan/:id', async (c) => {
@@ -1013,7 +1013,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
     WHERE p.id = ${id}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Rekod tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin/pembekalan">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Rekod tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin/pembekalan">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   let items: any[] = [];
@@ -1034,7 +1034,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
         ${r.nota ? `<p class="muted">${escapeHtml(r.nota)}</p>` : ''}
       </div>
     `;
-    return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
 
   const barisItem = items.map((it: any, i: number) => `
@@ -1075,7 +1075,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
       <button type="submit" class="btn-danger">${t(lang, 'Tolak Resit Ini')}</button>
     </form>
   `;
-  return c.html(page({ title: t(lang, 'Semak Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Semak Bekalan Ubat'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/pembekalan/:id/sahkan', async (c) => {
@@ -1211,7 +1211,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
       }
     </script>
   `;
-  return c.html(page({ title: t(lang, 'Kehadiran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Kehadiran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/kehadiran/masuk', async (c) => {
@@ -1314,7 +1314,7 @@ adminRoute.get('/admin/rekod', async (c) => {
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/rekod/:id', async (c) => {
@@ -1324,7 +1324,7 @@ adminRoute.get('/admin/rekod/:id', async (c) => {
   const id = c.req.param('id');
   const giliranRows = await db`SELECT id, no_giliran, nama, no_kp, dicipta_pada FROM pesakit_giliran WHERE id = ${id}`;
   if (giliranRows.length === 0) {
-    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Rekod lawatan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p>${t(lang, 'Rekod lawatan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const g = giliranRows[0] as any;
   const rekodRows = await db`SELECT diagnosis, rawatan, catatan FROM rekod_perubatan WHERE giliran_id = ${id}`;
@@ -1348,7 +1348,7 @@ adminRoute.get('/admin/rekod/:id', async (c) => {
       </form>
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/rekod/:id', async (c) => {
@@ -1392,7 +1392,7 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
     </div>
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
   `;
-  return c.html(page({ title: t(lang, 'Rekod Bayaran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Rekod Bayaran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/bayaran/:id', async (c) => {
@@ -1425,7 +1425,7 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
     WHERE b.no_resit = ${noResit}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const url = new URL(c.req.url);
@@ -1447,7 +1447,7 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
     </div>
     <p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali ke Dashboard')}</a></p>
   `;
-  return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/mc/:id', async (c) => {
@@ -1507,7 +1507,7 @@ adminRoute.get('/admin/mc/:id', async (c) => {
     </div>
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a> &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a></p>
   `;
-  return c.html(page({ title: t(lang, 'Sijil Cuti Sakit'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Sijil Cuti Sakit'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/mc/:id', async (c) => {
@@ -1619,7 +1619,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
       }
     </script>
   `;
-  return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/tetapan', async (c) => {
