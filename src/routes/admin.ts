@@ -166,7 +166,7 @@ adminRoute.get('/admin', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
-  const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const dipanggil = await db`SELECT id, no_giliran, nama, dipanggil_pada FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
   const pesakitHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   const selesaiHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
@@ -203,25 +203,34 @@ adminRoute.get('/admin', async (c) => {
   // (jika ada) diletak dahulu, diikuti baki senarai menunggu, dihadkan 4 baris
   // supaya kad tak terlalu panjang (senarai penuh kekal di bawah).
   const girlianRingkas = [
-    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, status: 'dipanggil' as const }] : []),
-    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, status: 'menunggu' as const })),
+    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, status: 'dipanggil' as const, dipanggil_pada: sedang.dipanggil_pada as string | null }] : []),
+    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, status: 'menunggu' as const, dipanggil_pada: null as string | null })),
   ].slice(0, 4);
 
+  // Butang "Selesai" pantas kat kad ringkas ni sengaja hilang lepas 5 minit
+  // dari masa dipanggil (atas permintaan admin) — lepas tu admin kena guna
+  // butang "Tandakan Selesai" penuh kat bawah (kad "Sedang Dilayan — Tindakan
+  // Lanjut"), yang sentiasa ada tanpa had masa.
+  const HAD_MINIT_BUTANG_SELESAI_PANTAS = 5;
   const girlianRingkasHtml = girlianRingkas.length
     ? girlianRingkas
-        .map(
-          (r) => `
+        .map((r) => {
+          const minitBerlalu = r.dipanggil_pada ? (Date.now() - new Date(r.dipanggil_pada).getTime()) / 60000 : 0;
+          const butangSelesaiLupus = r.status === 'dipanggil' && minitBerlalu >= HAD_MINIT_BUTANG_SELESAI_PANTAS;
+          return `
     <div class="giliran2-row">
       <span class="giliran2-no">#${r.no_giliran}</span>
       <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
       <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? 'Sedang Dilayan' : 'Menunggu'}</span>
       ${
         r.status === 'dipanggil'
-          ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">Selesai</button></form>`
+          ? butangSelesaiLupus
+            ? `<a href="#sedang-dilayan" class="muted" style="font-size:.78rem;text-decoration:underline;">Tandakan di bawah &darr;</a>`
+            : `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">Selesai</button></form>`
           : `<form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>`
       }
-    </div>`
-        )
+    </div>`;
+        })
         .join('')
     : '<p class="muted" style="padding:8px 0;">Tiada pesakit dalam giliran hari ini.</p>';
 
@@ -318,7 +327,7 @@ adminRoute.get('/admin', async (c) => {
       ${senarai}
     </div>
 
-    <div class="dark-card">
+    <div class="dark-card" id="sedang-dilayan">
       <h2 style="color:#fff;margin-top:0;">Sedang Dilayan — Tindakan Lanjut</h2>
       ${sedangBody}
     </div>
