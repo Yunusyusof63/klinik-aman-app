@@ -303,16 +303,39 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         } catch (e) {}
       }
 
-      function sebutGiliranSaya() {
-        if (!('speechSynthesis' in window)) return;
+      function sebutGiliranSaya(bilaSiap) {
+        // bilaSiap (pilihan) dipanggil lepas suara betul-betul habis
+        // dituturkan (onend) — digunakan untuk jadualkan ulangan ke-2 selepas
+        // 2 saat SEBENAR dari habis cakap, bukan masa tetap yang boleh
+        // bertindih/terlalu cepat kalau nama panjang.
+        if (!('speechSynthesis' in window)) {
+          if (bilaSiap) setTimeout(bilaSiap, 1500);
+          return;
+        }
         try {
           var teks = (namaSendiri ? namaSendiri + ', ' : '') + 'nombor ' + noSendiri + ', sila masuk bilik rawatan.';
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = 'ms-MY';
           ucap.rate = 0.9;
+          if (bilaSiap) {
+            var sudahPanggil = false;
+            var panggilSekali = function () {
+              if (sudahPanggil) return;
+              sudahPanggil = true;
+              bilaSiap();
+            };
+            ucap.onend = panggilSekali;
+            ucap.onerror = panggilSekali;
+            // Jaring keselamatan — sesetengah pelayar kadang tak panggil
+            // onend/onerror, jadi pastikan ulangan tetap jadi lepas 8 saat
+            // walaupun begitu.
+            setTimeout(panggilSekali, 8000);
+          }
           window.speechSynthesis.cancel();
           window.speechSynthesis.speak(ucap);
-        } catch (e) {}
+        } catch (e) {
+          if (bilaSiap) setTimeout(bilaSiap, 1500);
+        }
       }
 
       var cubaanLepasSelesai = 0;
@@ -323,12 +346,20 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             statusBadge.textContent = statusLabelMap[data.status] || data.status;
             statusBadge.className = 'badge badge-' + data.status;
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
-              // Bunyi loceng + panggilan suara diulang 2 kali (dengan jeda
-              // ~3.5 saat antara ulangan) supaya pelanggan lebih pasti
-              // perasan giliran dia dipanggil, bukan sekali je terus senyap.
+              // Bunyi loceng + panggilan suara diulang 2 kali supaya pelanggan
+              // lebih pasti perasan giliran dia dipanggil. Ulangan ke-2 tunggu
+              // BETUL-BETUL sehingga suara pertama habis dituturkan (bukan
+              // masa tetap) + 2 saat lagi, supaya tak bertindih walaupun nama
+              // panjang.
               bunyikanLoceng();
-              setTimeout(sebutGiliranSaya, 500);
-              setTimeout(function () { bunyikanLoceng(); setTimeout(sebutGiliranSaya, 500); }, 3500);
+              setTimeout(function () {
+                sebutGiliranSaya(function () {
+                  setTimeout(function () {
+                    bunyikanLoceng();
+                    setTimeout(sebutGiliranSaya, 500);
+                  }, 2000);
+                });
+              }, 500);
             }
             if (data.status !== 'menunggu') {
               bakiWrap.style.display = 'none';
