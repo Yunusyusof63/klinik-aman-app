@@ -43,8 +43,10 @@ export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string
 3. Alamat (beberapa baris)
 4. Di sebelah gambar/foto: perkataan seperti "WARGANEGARA", "ISLAM"/agama lain, "LELAKI"/"PEREMPUAN" — ini BUKAN nama, JANGAN jadikan medan "nama".
 
+PENTING untuk no_kp: nombor kad pengenalan MESTI tepat 12 digit dalam format 6-2-4 (cth. 630523-10-6717). JANGAN pulangkan hanya sebahagian nombor (cth. hanya 2 digit + 4 digit terakhir) — kalau kamu tidak pasti/tidak dapat baca KESEMUA 12 digit dengan jelas, pulangkan rentetan kosong "" untuk medan no_kp, JANGAN cuba teka atau pulangkan nombor tidak lengkap.
+
 Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
-{"nama": "<nama penuh individu sahaja, TANPA perkataan warganegara/agama/jantina>", "no_kp": "<nombor kad pengenalan format 12 digit dengan sengkang>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
+{"nama": "<nama penuh individu sahaja, TANPA perkataan warganegara/agama/jantina>", "no_kp": "<mesti 12 digit penuh format 6-2-4 dengan sengkang, atau rentetan kosong jika tidak pasti>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
 Jika mana-mana maklumat tidak dapat dibaca dengan jelas atau tidak ada pada kad, biarkan nilai itu sebagai rentetan kosong "".`
       : `Ini ialah gambar bahagian BELAKANG kad pengenalan (MyKad) Malaysia, yang mengandungi alamat. Baca alamat penuh pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
 {"alamat": "<alamat penuh seperti pada kad, gabungkan semua baris alamat dengan koma>"}
@@ -74,8 +76,17 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
   const out: Partial<IcData> & { _debug?: string } = {};
   if (parsed) {
     if (typeof parsed.nama === 'string') out.nama = parsed.nama.trim();
-    if (typeof parsed.no_kp === 'string') out.no_kp = parsed.no_kp.trim();
     if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
+    if (typeof parsed.no_kp === 'string') {
+      // Nombor KP Malaysia sah MESTI format 6-2-4 digit (cth. 630523-10-6717).
+      // Model vision kadangkala hanya baca sebahagian (cth. gambar kabur/silau),
+      // menghasilkan rentetan pendek yang tak lengkap (cth. "10-6717"). Papar
+      // nombor separa/salah lebih bahaya daripada kosong, jadi kalau format tak
+      // sah, biarkan kosong supaya pengguna nampak jelas perlu isi/semak manual
+      // dari kad sebenar, bukan simpan/papar nombor IC yang silap.
+      const bersih = parsed.no_kp.trim().replace(/\s+/g, '');
+      out.no_kp = /^\d{6}-\d{2}-\d{4}$/.test(bersih) ? bersih : '';
+    }
   }
   // Jika tiada medan berjaya diisi (cth. gambar kabur), sertakan respons mentah untuk bantu diagnosis.
   if (!out.nama && !out.no_kp && !out.alamat) {
