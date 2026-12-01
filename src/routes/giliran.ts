@@ -171,7 +171,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         </div>
       </div>
       ${gated ? `<div class="tiket-number-section" style="padding-top:26px;">
-        <button id="btn-dapatkan" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.1rem;font-weight:700;">📋 Sila Dapatkan No Giliran</button>
+        <p class="muted" style="margin:0 0 12px;">Anda masih ada giliran aktif hari ini — tekan untuk lihat nombor &amp; status semasa.</p>
+        <button id="btn-dapatkan" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.1rem;font-weight:700;">📋 Lihat No Giliran Saya</button>
       </div>` : ''}
       <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
         <div class="tiket-stats">
