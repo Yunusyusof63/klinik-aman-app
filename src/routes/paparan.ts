@@ -72,7 +72,7 @@ paparanRoute.get('/paparan', async (c) => {
       function sebutNombor(no, nama) {
         if (!('speechSynthesis' in window)) return;
         try {
-          var teks = 'Nombor ' + no + ', sila masuk ke bilik rawatan.';
+          var teks = (nama ? nama + ', ' : '') + 'nombor ' + no + ', sila masuk bilik rawatan.';
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = 'ms-MY';
           ucap.rate = 0.9;

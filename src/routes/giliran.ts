@@ -154,7 +154,7 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null }): string {
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null }): string {
   const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
   const gated = !!opts.gated;
   const adaQr = !!opts.qrBayaranUrl;
@@ -233,6 +233,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       var jumlahWrap = document.getElementById('jumlah-bayaran-wrap');
       var jumlahEl = document.getElementById('jumlah-bayaran');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
+      var namaSendiri = ${JSON.stringify(opts.nama)};
       var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
@@ -304,7 +305,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; status:
       function sebutGiliranSaya() {
         if (!('speechSynthesis' in window)) return;
         try {
-          var teks = 'Nombor ' + noSendiri + ', sila masuk ke bilik rawatan.';
+          var teks = (namaSendiri ? namaSendiri + ', ' : '') + 'nombor ' + noSendiri + ', sila masuk bilik rawatan.';
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = 'ms-MY';
           ucap.rate = 0.9;
@@ -445,7 +446,7 @@ giliranRoute.post('/giliran', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
     <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/p/${token}">Pautan peribadi anda (simpan untuk lawatan akan datang)</a></p>
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
@@ -477,7 +478,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
@@ -545,7 +546,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(profil.nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
-    ${statusBunyiBody({ id, noGiliran, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
@@ -585,7 +586,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
   `;
   return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
 });
