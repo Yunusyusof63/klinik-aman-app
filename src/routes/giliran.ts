@@ -418,6 +418,16 @@ async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: numb
   return { id, noGiliran, sedangDilayan, baki };
 }
 
+// Tukar no. telefon tempatan (cth. 0192596865) kepada format antarabangsa
+// tanpa "+" (cth. 60192596865) yang diperlukan oleh pautan wa.me. Kalau
+// pelanggan dah taip dengan kod negara, kekalkan apa adanya (buang "+" sahaja).
+function noTelefonWa(noTelefon: string): string {
+  const digit = noTelefon.replace(/\D/g, '');
+  if (digit.startsWith('60')) return digit;
+  if (digit.startsWith('0')) return '60' + digit.slice(1);
+  return digit;
+}
+
 giliranRoute.post('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
   const form = await c.req.formData();
@@ -445,10 +455,19 @@ giliranRoute.post('/giliran', async (c) => {
 
   const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat }, jangkaanTibaMinit);
 
+  const url = new URL(c.req.url);
+  const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
+  const mesejWa = `Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSimpan pautan ini — buka terus untuk lawatan akan datang, tak payah isi borang lagi.`;
+
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
     ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
-    <p class="muted top-link" style="text-align:center;margin-top:10px;"><a href="/p/${token}">Pautan peribadi anda (simpan untuk lawatan akan datang)</a></p>
+    <div class="card" style="text-align:center;">
+      <h2 style="margin-top:0;">⭐ Penting — Simpan Pautan Peribadi Anda</h2>
+      <p class="muted">Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — <b>tak payah isi borang lagi</b>, terus boleh tekan dapatkan no. giliran.</p>
+      <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
+      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/${noTelefonWa(no_telefon)}?text=${encodeURIComponent(mesejWa)}" target="_blank">💬 Simpan ke WhatsApp Saya</a>
+    </div>
   `;
   return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
 });
