@@ -366,6 +366,10 @@ const KAMUS: Record<string, string> = {
   // ===== Admin: tetapan klinik =====
   'No. Pendaftaran Klinik': 'Clinic Registration No.',
   'URL Logo (pilihan)': 'Logo URL (optional)',
+  'Logo klinik — dipaparkan pada tiket giliran pelanggan (ganti bulatan huruf) dan resit PDF.': "Clinic logo — shown on the patient's queue ticket (replaces the letter circle) and on the payment receipt PDF.",
+  'Tukar Logo': 'Change Logo',
+  'Muat Naik Logo': 'Upload Logo',
+  'Padam logo sedia ada': 'Delete existing logo',
   'QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.': 'Clinic Bank/DuitNow Payment QR — this will be shown to patients on their screen when a visit is marked "Done", so they can scan directly using their banking app to pay.',
   'Tukar Gambar QR': 'Change QR Image',
   'Muat Naik Gambar QR': 'Upload QR Image',

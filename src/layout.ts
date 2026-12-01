@@ -187,6 +187,16 @@ export function baseStyles(): string {
   </style>`;
 }
 
+// Avatar/logo klinik di kepala tiket giliran. Kalau klinik dah muat naik logo
+// sendiri (tetapan_klinik.logo_url), papar gambar tu; kalau tidak, fallback
+// kepada bulatan huruf pertama nama klinik (tingkah laku asal).
+export function avatarKlinikHtml(logoUrl: string | null | undefined, huruf: string): string {
+  if (logoUrl) {
+    return `<div class="tiket-avatar" style="background:#fff;padding:3px;overflow:hidden;"><img src="${escapeHtml(logoUrl)}" alt="Logo" style="width:100%;height:100%;object-fit:contain;border-radius:10px;" /></div>`;
+  }
+  return `<div class="tiket-avatar">${escapeHtml(huruf)}</div>`;
+}
+
 // Tanda geometri ringkas (bukan emoji/clip-art) untuk reben jenama di atas
 // setiap muka surat — satu motif konsisten merentasi seluruh aplikasi.
 function tandaJenama(): string {

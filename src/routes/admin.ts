@@ -1575,8 +1575,12 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="nama_doktor" value="${escapeHtml(tetapan.nama_doktor)}" />
         <label>${t(lang, 'No. Pendaftaran Klinik')}</label>
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
-        <label>${t(lang, 'URL Logo (pilihan)')}</label>
-        <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
+        <input type="hidden" name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
+        <p class="muted" style="margin-top:0;">${t(lang, 'Logo klinik — dipaparkan pada tiket giliran pelanggan (ganti bulatan huruf) dan resit PDF.')}</p>
+        ${tetapan.logo_url ? `<img src="${escapeHtml(tetapan.logo_url)}" alt="Logo" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
+        <label>${tetapan.logo_url ? t(lang, 'Tukar Logo') : t(lang, 'Muat Naik Logo')} (${t(lang, 'pilihan')})</label>
+        <input name="logo_fail" type="file" accept="image/*" />
+        ${tetapan.logo_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_logo" value="1" style="width:auto;" /> ${t(lang, 'Padam logo sedia ada')}</label>` : ''}
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">${t(lang, 'QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.')}</p>
         ${tetapan.qr_bayaran_url ? `<img src="${escapeHtml(tetapan.qr_bayaran_url)}" alt="QR Bayaran" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
@@ -1626,32 +1630,43 @@ adminRoute.post('/admin/tetapan', async (c) => {
   const no_telefon = String(form.get('no_telefon') || '');
   const nama_doktor = String(form.get('nama_doktor') || '');
   const no_pendaftaran_klinik = String(form.get('no_pendaftaran_klinik') || '');
-  const logo_url = String(form.get('logo_url') || '');
   const lokasiLatRaw = String(form.get('lokasi_lat') || '').trim();
   const lokasiLngRaw = String(form.get('lokasi_lng') || '').trim();
   const lokasiLat = lokasiLatRaw ? parseFloat(lokasiLatRaw) : null;
   const lokasiLng = lokasiLngRaw ? parseFloat(lokasiLngRaw) : null;
   const radiusMeter = parseInt(String(form.get('radius_meter') || '200'), 10) || 200;
 
-  // QR bayaran disimpan terus sebagai data URL (base64) dalam DB — tiada
-  // storan fail (R2) disediakan untuk app ni, dan gambar QR kecil (biasanya
-  // <100KB) jadi ini cukup ringkas untuk pengguna bukan-teknikal muat naik
-  // terus dari telefon tanpa perlu host di tempat lain.
-  const padamQr = form.get('padam_qr') === '1';
-  const failQr = form.get('qr_bayaran') as unknown as File | null;
-  let qrBayaranUrl: string | null | undefined; // undefined = tak diubah
-  if (padamQr) {
-    qrBayaranUrl = null;
-  } else if (failQr && failQr.size > 0) {
-    const buf = await failQr.arrayBuffer();
+  // Gambar (logo & QR bayaran) disimpan terus sebagai data URL (base64)
+  // dalam DB — tiada storan fail (R2) disediakan untuk app ni, dan gambar
+  // kecil (biasanya <100KB) jadi ini cukup ringkas untuk pengguna
+  // bukan-teknikal muat naik terus dari telefon tanpa perlu host di tempat lain.
+  async function failKeDataUrl(fail: File): Promise<string> {
+    const buf = await fail.arrayBuffer();
     const bytes = new Uint8Array(buf);
     let binari = '';
     const saizCebisan = 8192;
     for (let i = 0; i < bytes.length; i += saizCebisan) {
       binari += String.fromCharCode(...bytes.subarray(i, i + saizCebisan));
     }
-    const base64 = btoa(binari);
-    qrBayaranUrl = `data:${failQr.type || 'image/png'};base64,${base64}`;
+    return `data:${fail.type || 'image/png'};base64,${btoa(binari)}`;
+  }
+
+  const padamQr = form.get('padam_qr') === '1';
+  const failQr = form.get('qr_bayaran') as unknown as File | null;
+  let qrBayaranUrl: string | null | undefined; // undefined = tak diubah
+  if (padamQr) {
+    qrBayaranUrl = null;
+  } else if (failQr && failQr.size > 0) {
+    qrBayaranUrl = await failKeDataUrl(failQr);
+  }
+
+  const padamLogo = form.get('padam_logo') === '1';
+  const failLogo = form.get('logo_fail') as unknown as File | null;
+  let logo_url = String(form.get('logo_url') || ''); // kekal nilai sedia ada (hidden field) kalau tiada perubahan
+  if (padamLogo) {
+    logo_url = '';
+  } else if (failLogo && failLogo.size > 0) {
+    logo_url = await failKeDataUrl(failLogo);
   }
 
   if (qrBayaranUrl !== undefined) {

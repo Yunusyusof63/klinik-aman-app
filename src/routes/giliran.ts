@@ -1,7 +1,7 @@
 import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
-import { page, escapeHtml } from '../layout';
+import { page, escapeHtml, avatarKlinikHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
 import { buatResitPdf } from '../pdf';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
@@ -87,7 +87,7 @@ giliranRoute.get('/giliran', async (c) => {
     <div class="tiket" style="box-shadow:0 10px 26px rgba(6,61,46,.14);">
       <div class="tiket-header" style="padding:20px 20px 20px;">
         <div class="tiket-klinik-row">
-          <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+          ${avatarKlinikHtml(tetapan.logo_url, huruf)}
           <div>
             <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
             <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || t(lang, 'Giliran Digital'))}</p>
@@ -162,7 +162,7 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; lang: Lang }): string {
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
   const lang = opts.lang;
   const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
   const gated = !!opts.gated;
@@ -172,7 +172,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
     <div class="tiket">
       <div class="tiket-header">
         <div class="tiket-klinik-row">
-          <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+          ${avatarKlinikHtml(opts.logoUrl, huruf)}
           <div>
             <p class="tiket-klinik-nama">${escapeHtml(opts.namaKlinik)}</p>
             <p class="tiket-klinik-alamat">${escapeHtml(opts.alamat || t(lang, 'Giliran Digital'))}</p>
@@ -509,7 +509,7 @@ giliranRoute.post('/giliran', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
+    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
@@ -547,14 +547,14 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
       <div class="tiket">
         <div class="tiket-header">
           <div class="tiket-klinik-row">
-            <div class="tiket-avatar">${escapeHtml(huruf)}</div>
+            ${avatarKlinikHtml(tetapan.logo_url, huruf)}
             <div>
               <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
               <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || t(lang, 'Giliran Digital'))}</p>
@@ -616,7 +616,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
+    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -657,7 +657,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
   return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
