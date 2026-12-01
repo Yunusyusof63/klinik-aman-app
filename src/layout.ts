@@ -236,14 +236,17 @@ function tandaJenama(): string {
 
 export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string; logoUrl?: string | null }): string {
   const lang = opts.lang || 'bm';
-  // Skrin pembuka tak dipaparkan pada laman yang auto-refresh sendiri (cth.
-  // papan pemuka admin, refresh:20) supaya splash tak berulang setiap kali
-  // laman reload sendiri — hanya pada pembukaan laman yang sebenar.
-  const splashHtml = opts.refresh ? '' : `<div class="splash" aria-hidden="true">${
+  // Skrin pembuka dipaparkan sekali sahaja setiap sesi pelayar (guna
+  // sessionStorage) — supaya ia keluar bila pautan klinik dibuka pertama kali
+  // (tab/sesi baharu), tapi TAK berulang pada laman yang auto-refresh sendiri
+  // (cth. papan pemuka admin, refresh:20) atau bila navigasi ke laman lain
+  // dalam sesi yang sama.
+  const splashHtml = `<div class="splash" id="ka-splash" aria-hidden="true">${
     opts.logoUrl
       ? `<img src="${escapeHtml(opts.logoUrl)}" alt="" />`
       : `<div class="splash-teks">${escapeHtml(opts.appName)}</div>`
-  }</div>`;
+  }</div>
+<script>try{if(sessionStorage.getItem('kaSplashShown')){var e=document.getElementById('ka-splash');if(e)e.style.display='none';}else{sessionStorage.setItem('kaSplashShown','1');}}catch(e){}</script>`;
   return `<!DOCTYPE html>
 <html lang="${lang === 'en' ? 'en' : 'ms'}">
 <head>
