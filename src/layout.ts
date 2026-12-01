@@ -177,6 +177,13 @@ export function baseStyles(): string {
     .bottom-nav2 a svg { width:19px; height:19px; }
     .bottom-nav2 a.active { color:var(--brand); }
     .bottom-nav2 a.active svg { color:var(--brand); }
+
+    /* Butang tukar bahasa BM/English — kekal kecil di penjuru ribbon header,
+       tak ganggu reka bentuk sedia ada. */
+    .lang-toggle { margin-left:auto; flex:none; display:flex; align-items:center; gap:5px; background:rgba(255,255,255,.14); border-radius:20px; padding:4px 6px; font-size:.72rem; font-weight:700; }
+    .lang-toggle a { color:rgba(255,255,255,.6); text-decoration:none; padding:3px 7px; border-radius:14px; }
+    .lang-toggle a.aktif { background:rgba(255,255,255,.95); color:var(--brand-dark); }
+    .lang-toggle span { color:rgba(255,255,255,.4); }
   </style>`;
 }
 
@@ -189,9 +196,10 @@ function tandaJenama(): string {
   </svg>`;
 }
 
-export function page(opts: { title: string; appName: string; body: string; refresh?: number }): string {
+export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string }): string {
+  const lang = opts.lang || 'bm';
   return `<!DOCTYPE html>
-<html lang="ms">
+<html lang="${lang === 'en' ? 'en' : 'ms'}">
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
@@ -203,7 +211,7 @@ ${opts.refresh ? `<meta http-equiv="refresh" content="${opts.refresh}" />` : ''}
 ${baseStyles()}
 </head>
 <body>
-<div class="ribbon">${tandaJenama()}<span class="ribbon-nama">${escapeHtml(opts.appName)}</span></div>
+<div class="ribbon">${tandaJenama()}<span class="ribbon-nama">${escapeHtml(opts.appName)}</span>${opts.langToggleHtml || ''}</div>
 <div class="wrap">${opts.body}</div>
 </body>
 </html>`;

@@ -4,6 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
 import { buatResitPdf } from '../pdf';
+import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
 
@@ -11,6 +12,7 @@ export const giliranRoute = new Hono<{ Bindings: Env }>();
 // WhatsApp pelanggan selepas admin rekod bayaran.
 giliranRoute.get('/resit/:noResit', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const noResit = c.req.param('noResit');
   const rows = await db`
@@ -20,7 +22,7 @@ giliranRoute.get('/resit/:noResit', async (c) => {
     WHERE b.no_resit = ${noResit}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: 'Resit Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Resit tidak dijumpai atau pautan tidak sah.</p>' }));
+    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai atau pautan tidak sah.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const tarikh = new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeStyle: 'short', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(r.dicipta_pada));
@@ -33,14 +35,15 @@ giliranRoute.get('/resit/:noResit', async (c) => {
   });
 });
 
-const ocrScript = `
+function ocrScript(lang: Lang): string {
+  return `
 <script>
 async function scanIc(sisi, inputId, statusId) {
   const input = document.getElementById(inputId);
   const status = document.getElementById(statusId);
   const file = input.files[0];
   if (!file) return;
-  status.textContent = 'Sedang mengimbas IC...';
+  status.textContent = ${JSON.stringify(t(lang, 'Sedang mengimbas IC...'))};
   try {
     const fd = new FormData();
     fd.append('gambar', file);
@@ -56,24 +59,29 @@ async function scanIc(sisi, inputId, statusId) {
     document.getElementById('alamat').value = '';
     const dikesan = [];
     const tidakDikesan = [];
-    if (data.nama) { document.getElementById('nama').value = data.nama; dikesan.push('nama'); } else { tidakDikesan.push('nama'); }
-    if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; dikesan.push('no. K/P'); } else { tidakDikesan.push('no. K/P'); }
-    if (data.alamat) { document.getElementById('alamat').value = data.alamat; dikesan.push('alamat'); } else { tidakDikesan.push('alamat'); }
+    const lblNama = ${JSON.stringify(t(lang, 'nama'))};
+    const lblNoKp = ${JSON.stringify(t(lang, 'no. K/P'))};
+    const lblAlamat = ${JSON.stringify(t(lang, 'alamat'))};
+    if (data.nama) { document.getElementById('nama').value = data.nama; dikesan.push(lblNama); } else { tidakDikesan.push(lblNama); }
+    if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; dikesan.push(lblNoKp); } else { tidakDikesan.push(lblNoKp); }
+    if (data.alamat) { document.getElementById('alamat').value = data.alamat; dikesan.push(lblAlamat); } else { tidakDikesan.push(lblAlamat); }
     if (dikesan.length && !tidakDikesan.length) {
-      status.textContent = 'Imbasan selesai (' + dikesan.join(', ') + '). Sila semak & betulkan jika perlu.';
+      status.textContent = ${JSON.stringify(t(lang, 'Imbasan selesai ('))} + dikesan.join(', ') + ${JSON.stringify(t(lang, '). Sila semak & betulkan jika perlu.'))};
     } else if (dikesan.length) {
-      status.textContent = '⚠️ Hanya ' + dikesan.join(', ') + ' dikesan. ' + tidakDikesan.join(', ') + ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.';
+      status.textContent = '⚠️ ' + ${JSON.stringify(t(lang, 'Hanya '))} + dikesan.join(', ') + ${JSON.stringify(t(lang, ' dikesan. '))} + tidakDikesan.join(', ') + ${JSON.stringify(t(lang, ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.'))};
     } else {
-      status.textContent = 'Tiada maklumat dikesan. Sila isi manual. [' + (data._debug || data.detail || data.error || 'tiada respons') + ']';
+      status.textContent = ${JSON.stringify(t(lang, 'Tiada maklumat dikesan. Sila isi manual. ['))} + (data._debug || data.detail || data.error || 'tiada respons') + ']';
     }
   } catch (e) {
-    status.textContent = 'Imbasan gagal, sila isi secara manual.';
+    status.textContent = ${JSON.stringify(t(lang, 'Imbasan gagal, sila isi secara manual.'))};
   }
 }
 </script>`;
+}
 
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
   const body = `
     <div class="tiket" style="box-shadow:0 10px 26px rgba(6,61,46,.14);">
@@ -82,45 +90,45 @@ giliranRoute.get('/giliran', async (c) => {
           <div class="tiket-avatar">${escapeHtml(huruf)}</div>
           <div>
             <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
-            <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || 'Giliran Digital')}</p>
+            <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || t(lang, 'Giliran Digital'))}</p>
           </div>
         </div>
       </div>
     </div>
-    <p class="muted" style="text-align:center;">Dah pernah daftar? Guna <b>pautan peribadi</b> yang diberi masa daftar dulu — tak payah isi borang ini lagi.</p>
+    <p class="muted" style="text-align:center;">${t(lang, 'Dah pernah daftar? Guna ')}<b>${t(lang, 'pautan peribadi')}</b>${t(lang, ' yang diberi masa daftar dulu — tak payah isi borang ini lagi.')}</p>
     <div class="card">
-      <h2>Pendaftaran Pantas — Scan IC</h2>
-      <p class="muted">Snap gambar MyKad (depan) untuk auto isi nama, no. K/P &amp; alamat. Boleh skip dan isi manual.</p>
-      <label>Gambar MyKad (Depan — nama, no. K/P &amp; alamat)</label>
+      <h2>${t(lang, 'Pendaftaran Pantas — Scan IC')}</h2>
+      <p class="muted">${t(lang, 'Snap gambar MyKad (depan) untuk auto isi nama, no. K/P & alamat. Boleh skip dan isi manual.')}</p>
+      <label>${t(lang, 'Gambar MyKad (Depan — nama, no. K/P & alamat)')}</label>
       <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" />
       <p id="status_depan" style="color:var(--danger);font-weight:600;"></p>
     </div>
     <div class="card">
-      <h2>Ambil Nombor Giliran</h2>
+      <h2>${t(lang, 'Ambil Nombor Giliran')}</h2>
       <form method="post" action="/giliran">
-        <label>Nama Penuh</label>
+        <label>${t(lang, 'Nama Penuh')}</label>
         <input id="nama" name="nama" autocomplete="off" required />
-        <label>No. Kad Pengenalan</label>
+        <label>${t(lang, 'No. Kad Pengenalan')}</label>
         <input id="no_kp" name="no_kp" autocomplete="off" />
-        <label>Alamat</label>
+        <label>${t(lang, 'Alamat')}</label>
         <textarea id="alamat" name="alamat" rows="2" autocomplete="off"></textarea>
-        <label>No. Telefon</label>
+        <label>${t(lang, 'No. Telefon')}</label>
         <input name="no_telefon" type="tel" autocomplete="off" required />
-        <label>Jangkaan sampai klinik (pilihan)</label>
+        <label>${t(lang, 'Jangkaan sampai klinik (pilihan)')}</label>
         <select name="jangkaan_tiba_minit">
-          <option value="">Sudah berada di klinik / tidak pasti</option>
-          <option value="15">&asymp;15 minit lagi</option>
-          <option value="30">&asymp;30 minit lagi</option>
-          <option value="45">&asymp;45 minit lagi</option>
-          <option value="60">&asymp;1 jam lagi</option>
+          <option value="">${t(lang, 'Sudah berada di klinik / tidak pasti')}</option>
+          <option value="15">${t(lang, '≈15 minit lagi')}</option>
+          <option value="30">${t(lang, '≈30 minit lagi')}</option>
+          <option value="45">${t(lang, '≈45 minit lagi')}</option>
+          <option value="60">${t(lang, '≈1 jam lagi')}</option>
         </select>
-        <button type="submit">Dapatkan Nombor Giliran</button>
+        <button type="submit">${t(lang, 'Dapatkan Nombor Giliran')}</button>
       </form>
-      <p class="muted top-link" style="margin-top:14px;"><a href="/paparan">Lihat giliran semasa</a></p>
+      <p class="muted top-link" style="margin-top:14px;"><a href="/paparan">${t(lang, 'Lihat giliran semasa')}</a></p>
     </div>
-    ${ocrScript}
+    ${ocrScript(lang)}
   `;
-  return c.html(page({ title: 'Ambil Giliran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Ambil Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/giliran/ocr-ic', async (c) => {
@@ -154,8 +162,9 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null }): string {
-  const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; lang: Lang }): string {
+  const lang = opts.lang;
+  const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
   const gated = !!opts.gated;
   const adaQr = !!opts.qrBayaranUrl;
   const huruf = (opts.namaKlinik || 'K').trim().charAt(0).toUpperCase() || 'K';
@@ -166,37 +175,37 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           <div class="tiket-avatar">${escapeHtml(huruf)}</div>
           <div>
             <p class="tiket-klinik-nama">${escapeHtml(opts.namaKlinik)}</p>
-            <p class="tiket-klinik-alamat">${escapeHtml(opts.alamat || 'Giliran Digital')}</p>
+            <p class="tiket-klinik-alamat">${escapeHtml(opts.alamat || t(lang, 'Giliran Digital'))}</p>
           </div>
         </div>
       </div>
       ${gated ? `<div class="tiket-number-section" style="padding-top:26px;">
-        <p class="muted" style="margin:0 0 12px;">Anda masih ada giliran aktif hari ini — tekan untuk lihat nombor &amp; status semasa.</p>
-        <button id="btn-dapatkan" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.1rem;font-weight:700;">📋 Lihat No Giliran Saya</button>
+        <p class="muted" style="margin:0 0 12px;">${t(lang, 'Anda masih ada giliran aktif hari ini — tekan untuk lihat nombor & status semasa.')}</p>
+        <button id="btn-dapatkan" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.1rem;font-weight:700;">${t(lang, '📋 Lihat No Giliran Saya')}</button>
       </div>` : ''}
       <div id="konten-giliran" style="${gated ? 'display:none;' : ''}">
         <div class="tiket-stats">
           <div class="tiket-stat">
             <div class="tiket-stat-value"><span class="badge badge-${opts.status}" id="status-badge">${statusLabel[opts.status] || opts.status}</span></div>
-            <div class="tiket-stat-label">Status</div>
+            <div class="tiket-stat-label">${t(lang, 'Status')}</div>
           </div>
           <div id="baki-wrap" style="display:${opts.status === 'menunggu' ? 'contents' : 'none'};">
             <div class="tiket-stat">
               <div class="tiket-stat-value" id="no-semasa">${opts.sedangDilayan || '-'}</div>
-              <div class="tiket-stat-label">Sedang Dilayan</div>
+              <div class="tiket-stat-label">${t(lang, 'Sedang Dilayan')}</div>
             </div>
             <div class="tiket-stat">
               <div class="tiket-stat-value" id="baki">${opts.baki}</div>
-              <div class="tiket-stat-label">Baki Sebelum Anda</div>
+              <div class="tiket-stat-label">${t(lang, 'Baki Sebelum Anda')}</div>
             </div>
           </div>
         </div>
         <div class="tiket-number-section">
-          <p class="tiket-number-label">Nombor Giliran Anda</p>
+          <p class="tiket-number-label">${t(lang, 'Nombor Giliran Anda')}</p>
           <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
           <button id="btn-aktif-bunyi" class="tiket-cta" style="margin-top:16px;width:100%;border:none;border-radius:14px;padding:18px;">
-            <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">Sila tekan butang ini:</div>
-            <div style="font-size:1.15rem;font-weight:700;">✅ Sahkan No Giliran ${opts.noGiliran}</div>
+            <div style="font-size:1rem;font-weight:700;margin-bottom:8px;">${t(lang, 'Sila tekan butang ini:')}</div>
+            <div style="font-size:1.15rem;font-weight:700;">${t(lang, '✅ Sahkan No Giliran ')}${opts.noGiliran}</div>
           </button>
         </div>
       </div>
@@ -205,19 +214,19 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
     <p id="amaran-awal" style="text-align:center;margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
     ${adaQr ? `
     <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
-      <h2 style="margin-top:0;">Bayaran</h2>
-      <p class="muted" id="jumlah-bayaran-wrap" style="display:none;">Jumlah perlu dibayar: <b id="jumlah-bayaran"></b></p>
-      <button type="button" id="btn-bank" style="width:100%;background:var(--brand);color:#fff;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:700;">🏦 Bayar Guna Bank (Papar QR)</button>
+      <h2 style="margin-top:0;">${t(lang, 'Bayaran')}</h2>
+      <p class="muted" id="jumlah-bayaran-wrap" style="display:none;">${t(lang, 'Jumlah perlu dibayar: ')}<b id="jumlah-bayaran"></b></p>
+      <button type="button" id="btn-bank" style="width:100%;background:var(--brand);color:#fff;border:none;border-radius:14px;padding:16px;font-size:1.05rem;font-weight:700;">${t(lang, '🏦 Bayar Guna Bank (Papar QR)')}</button>
       <div id="wrap-qr" style="display:none;margin-top:14px;">
         <img src="${escapeHtml(opts.qrBayaranUrl || '')}" alt="QR Bayaran Bank" style="max-width:260px;width:100%;border:1px solid #eee;border-radius:12px;" />
-        <p class="muted" style="margin-top:8px;">Buka aplikasi bank anda &rarr; Scan QR &rarr; Masukkan jumlah bayaran.</p>
+        <p class="muted" style="margin-top:8px;">${t(lang, 'Buka aplikasi bank anda → Scan QR → Masukkan jumlah bayaran.')}</p>
       </div>
     </div>` : ''}
     <script>
     (function () {
       var id = ${JSON.stringify(String(opts.id))};
       var gated = ${JSON.stringify(gated)};
-      var statusLabelMap = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+      var statusLabelMap = { menunggu: ${JSON.stringify(t(lang, 'Menunggu'))}, dipanggil: ${JSON.stringify(t(lang, 'Sedang Dilayan'))}, selesai: ${JSON.stringify(t(lang, 'Selesai'))} };
       var statusBadge = document.getElementById('status-badge');
       var bakiWrap = document.getElementById('baki-wrap');
       var noSemasaEl = document.getElementById('no-semasa');
@@ -313,9 +322,9 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           return;
         }
         try {
-          var teks = (namaSendiri ? namaSendiri + ', ' : '') + 'nombor ' + noSendiri + ', sila masuk bilik rawatan.';
+          var teks = (namaSendiri ? namaSendiri + ', ' : '') + ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
-          ucap.lang = 'ms-MY';
+          ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           ucap.rate = 0.9;
           if (bilaSiap) {
             var sudahPanggil = false;
@@ -373,7 +382,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
               sudahAmaranAwal = true;
               bunyikanAmaranAwal();
               amaranAwalEl.style.display = '';
-              amaranAwalEl.innerHTML = '🔔 Giliran anda hampir tiba — sila bergerak ke klinik sekarang!';
+              amaranAwalEl.innerHTML = ${JSON.stringify(t(lang, '🔔 Giliran anda hampir tiba — sila bergerak ke klinik sekarang!'))};
             }
           }
           if (data.status === 'selesai') {
@@ -401,7 +410,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           window.speechSynthesis.speak(ujian);
         } catch (e) {}
         if (papar) {
-          statusBunyi.innerHTML = '<span class="notis-kelip">⚠️ AMARAN: JANGAN TUTUP SKRIN INI ⚠️</span><br/><span style="color:var(--danger);font-weight:700;">Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.</span>';
+          statusBunyi.innerHTML = '<span class="notis-kelip">' + ${JSON.stringify(t(lang, '⚠️ AMARAN: JANGAN TUTUP SKRIN INI ⚠️'))} + '</span><br/><span style="color:var(--danger);font-weight:700;">' + ${JSON.stringify(t(lang, 'Nombor giliran anda disahkan ✅ — biarkan skrin ini terbuka sehingga dipanggil.'))} + '</span>';
           btnAktif.disabled = true;
           btnAktif.style.opacity = '0.6';
         }
@@ -465,6 +474,7 @@ function noTelefonWa(noTelefon: string): string {
 
 giliranRoute.post('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
   const no_kp = String(form.get('no_kp') || '').trim();
@@ -492,19 +502,22 @@ giliranRoute.post('/giliran', async (c) => {
 
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
-  const mesejWa = `Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSimpan pautan ini — buka terus untuk lawatan akan datang, tak payah isi borang lagi.`;
+  const mesejWa =
+    lang === 'en'
+      ? `Your personal link to get a queue number at ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSave this link — open it directly for future visits, no need to fill the form again.`
+      : `Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSimpan pautan ini — buka terus untuk lawatan akan datang, tak payah isi borang lagi.`;
 
   const body = `
-    <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
-    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
+    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
     <div class="card" style="text-align:center;">
-      <h2 style="margin-top:0;">⭐ Penting — Simpan Pautan Peribadi Anda</h2>
-      <p class="muted">Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — <b>tak payah isi borang lagi</b>, terus boleh tekan dapatkan no. giliran.</p>
+      <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
+      <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/${noTelefonWa(no_telefon)}?text=${encodeURIComponent(mesejWa)}" target="_blank">💬 Simpan ke WhatsApp Saya</a>
+      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/${noTelefonWa(no_telefon)}?text=${encodeURIComponent(mesejWa)}" target="_blank">${t(lang, '💬 Simpan ke WhatsApp Saya')}</a>
     </div>
   `;
-  return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // Pautan peribadi pelanggan (disimpan sekali, guna selama-lamanya). Buka
@@ -512,11 +525,12 @@ giliranRoute.post('/giliran', async (c) => {
 // dapatkan no. giliran hari ini (atau terus papar giliran aktif kalau ada).
 giliranRoute.get('/p/:token', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const token = c.req.param('token');
   const db = sql(c.env);
   const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
   if (profilRows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Pautan tidak sah. Sila daftar semula di <a href="/giliran">sini</a>.</p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const profil = profilRows[0] as any;
   const aktif = await db`
@@ -533,7 +547,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
@@ -543,23 +557,23 @@ giliranRoute.get('/p/:token', async (c) => {
             <div class="tiket-avatar">${escapeHtml(huruf)}</div>
             <div>
               <p class="tiket-klinik-nama">${escapeHtml(tetapan.nama_klinik)}</p>
-              <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || 'Giliran Digital')}</p>
+              <p class="tiket-klinik-alamat">${escapeHtml(tetapan.alamat || t(lang, 'Giliran Digital'))}</p>
             </div>
           </div>
         </div>
         <div class="tiket-number-section">
-          <p style="margin:0 0 4px;">Hai, <b>${escapeHtml(profil.nama)}</b> 👋</p>
-          <p class="muted" style="margin:0 0 16px;">Tiada giliran aktif sekarang.</p>
+          <p style="margin:0 0 4px;">${t(lang, 'Hai, ')}<b>${escapeHtml(profil.nama)}</b> 👋</p>
+          <p class="muted" style="margin:0 0 16px;">${t(lang, 'Tiada giliran aktif sekarang.')}</p>
           <form method="post" action="/p/${token}/ambil">
-            <label style="text-align:left;">Jangkaan sampai klinik (pilihan)</label>
+            <label style="text-align:left;">${t(lang, 'Jangkaan sampai klinik (pilihan)')}</label>
             <select name="jangkaan_tiba_minit">
-              <option value="">Sudah berada di klinik / tidak pasti</option>
-              <option value="15">&asymp;15 minit lagi</option>
-              <option value="30">&asymp;30 minit lagi</option>
-              <option value="45">&asymp;45 minit lagi</option>
-              <option value="60">&asymp;1 jam lagi</option>
+              <option value="">${t(lang, 'Sudah berada di klinik / tidak pasti')}</option>
+              <option value="15">${t(lang, '≈15 minit lagi')}</option>
+              <option value="30">${t(lang, '≈30 minit lagi')}</option>
+              <option value="45">${t(lang, '≈45 minit lagi')}</option>
+              <option value="60">${t(lang, '≈1 jam lagi')}</option>
             </select>
-            <button type="submit" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">📋 Dapatkan No Giliran</button>
+            <button type="submit" class="tiket-cta" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:700;">${t(lang, '📋 Dapatkan No Giliran')}</button>
           </form>
         </div>
       </div>
@@ -569,11 +583,12 @@ giliranRoute.get('/p/:token', async (c) => {
   const body = `
     ${kad}
   `;
-  return c.html(page({ title: 'Giliran Saya', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/p/:token/ambil', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const token = c.req.param('token');
   const form = await c.req.formData();
   const jangkaanTibaRaw = String(form.get('jangkaan_tiba_minit') || '').trim();
@@ -581,7 +596,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const db = sql(c.env);
   const profilRows = await db`SELECT id, nama, no_kp, alamat, no_telefon FROM pesakit_profil WHERE token = ${token}`;
   if (profilRows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Pautan tidak sah. Sila daftar semula di <a href="/giliran">sini</a>.</p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const profil = profilRows[0] as any;
   // Langkah selamat — elak nombor berganda kalau butang ditekan dua kali /
@@ -600,10 +615,10 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
 
   const body = `
-    <p class="muted" style="text-align:center;margin:0 0 14px;">Terima kasih, <b style="color:var(--ink);">${escapeHtml(profil.nama)}</b> — biarkan skrin ini terbuka sehingga giliran anda tiba.</p>
-    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
+    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
   `;
-  return c.html(page({ title: 'Nombor Giliran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
@@ -629,11 +644,12 @@ giliranRoute.get('/giliran/status/:id/json', async (c) => {
 
 giliranRoute.get('/giliran/status/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const id = c.req.param('id');
   const db = sql(c.env);
   const rows = await db`SELECT no_giliran, nama, status FROM pesakit_giliran WHERE id = ${id}`;
   if (rows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Rekod tidak dijumpai.</p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Rekod tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
@@ -641,7 +657,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, lang })}
   `;
-  return c.html(page({ title: 'Status Giliran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

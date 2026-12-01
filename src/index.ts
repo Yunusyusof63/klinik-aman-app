@@ -6,6 +6,8 @@ import { giliranRoute } from './routes/giliran';
 import { paparanRoute } from './routes/paparan';
 import { adminRoute } from './routes/admin';
 import { pembekalRoute } from './routes/pembekal';
+import { getLang, t, butangTukarBahasa } from './i18n';
+import { setCookie } from './auth';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -21,16 +23,31 @@ app.use('*', async (c, next) => {
 
 app.get('/', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="muted">${escapeHtml(tetapan.alamat)}</p>
     <div class="card card-gold" style="display:flex;flex-direction:column;gap:10px;">
-      <a class="btn" href="/giliran" style="margin:0;">Ambil Nombor Giliran</a>
-      <a class="btn btn-secondary" href="/paparan" style="margin:0;">Paparan Giliran (Skrin TV)</a>
+      <a class="btn" href="/giliran" style="margin:0;">${t(lang, 'Ambil Nombor Giliran')}</a>
+      <a class="btn btn-secondary" href="/paparan" style="margin:0;">${t(lang, 'Paparan Giliran (Skrin TV)')}</a>
       <a class="btn btn-secondary" href="/admin/login" style="margin:0;">Admin</a>
     </div>
   `;
-  return c.html(page({ title: 'Utama', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Utama'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, '/') }));
+});
+
+// Tukar bahasa (BM/English) — simpan pilihan dalam cookie "bahasa" (bukan
+// HttpOnly — tak perlu sulit, dan biar mudah disemak oleh JS kalau perlu
+// nanti) & redirect balik ke page yang sama (parameter "balik").
+app.get('/bahasa/:kod', async (c) => {
+  const kod = c.req.param('kod') === 'en' ? 'en' : 'bm';
+  const balikRaw = c.req.query('balik') || '/';
+  // Keselamatan ringkas — hanya benarkan redirect dalaman (laluan bermula
+  // dengan "/", bukan URL luar) supaya ini tak boleh disalahguna jadi
+  // "open redirect" oleh pautan jahat.
+  const balik = balikRaw.startsWith('/') ? balikRaw : '/';
+  c.header('Set-Cookie', `bahasa=${kod}; Path=/; Max-Age=${365 * 86400}; Secure; SameSite=Lax`);
+  return c.redirect(balik);
 });
 
 app.route('/', giliranRoute);
