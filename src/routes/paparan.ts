@@ -2,6 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
+import { getLang, t, butangTukarBahasa } from '../i18n';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
 
@@ -20,6 +21,7 @@ paparanRoute.get('/paparan/status', async (c) => {
 
 paparanRoute.get('/paparan', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const dipanggil = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const menunggu = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
@@ -29,13 +31,13 @@ paparanRoute.get('/paparan', async (c) => {
   const body = `
     <h1 style="text-align:center;">${escapeHtml(tetapan.nama_klinik)}</h1>
     <div class="card" style="text-align:center;">
-      <p class="muted">Nombor Sedang Dilayan</p>
+      <p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p>
       <div class="queue-number" id="no-semasa" style="font-size:6rem;">${nomborAwal ?? '-'}</div>
-      <p class="muted"><span id="jumlah-menunggu">${menungguAwal}</span> orang lagi dalam senarai menunggu</p>
+      <p class="muted"><span id="jumlah-menunggu">${menungguAwal}</span>${t(lang, ' orang lagi dalam senarai menunggu')}</p>
     </div>
     <div id="overlay-bunyi" style="position:fixed;inset:0;background:rgba(6,61,46,.96);color:#fff;display:flex;flex-direction:column;align-items:center;justify-content:center;text-align:center;padding:24px;z-index:50;">
-      <p style="font-size:1.1rem;max-width:360px;">Tekan butang di bawah untuk aktifkan bunyi &amp; suara panggilan nombor.</p>
-      <button id="btn-aktif" style="margin-top:16px;background:#AD7F1C;color:#fff;border:none;padding:14px 28px;border-radius:10px;font-size:1.1rem;font-weight:700;">Aktifkan Bunyi</button>
+      <p style="font-size:1.1rem;max-width:360px;">${t(lang, 'Tekan butang di bawah untuk aktifkan bunyi & suara panggilan nombor.')}</p>
+      <button id="btn-aktif" style="margin-top:16px;background:#AD7F1C;color:#fff;border:none;padding:14px 28px;border-radius:10px;font-size:1.1rem;font-weight:700;">${t(lang, 'Aktifkan Bunyi')}</button>
     </div>
     <script>
     (function () {
@@ -72,9 +74,9 @@ paparanRoute.get('/paparan', async (c) => {
       function sebutNombor(no, nama) {
         if (!('speechSynthesis' in window)) return;
         try {
-          var teks = (nama ? nama + ', ' : '') + 'nombor ' + no + ', sila masuk bilik rawatan.';
+          var teks = (nama ? nama + ', ' : '') + ${lang === 'en' ? "'number ' + no + ', please enter the treatment room.'" : "'nombor ' + no + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
-          ucap.lang = 'ms-MY';
+          ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           ucap.rate = 0.9;
           window.speechSynthesis.cancel();
           window.speechSynthesis.speak(ucap);
@@ -110,5 +112,5 @@ paparanRoute.get('/paparan', async (c) => {
     })();
     </script>
   `;
-  return c.html(page({ title: 'Paparan Giliran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Paparan Giliran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

@@ -7,7 +7,6 @@ import { paparanRoute } from './routes/paparan';
 import { adminRoute } from './routes/admin';
 import { pembekalRoute } from './routes/pembekal';
 import { getLang, t, butangTukarBahasa } from './i18n';
-import { setCookie } from './auth';
 
 const app = new Hono<{ Bindings: Env }>();
 
