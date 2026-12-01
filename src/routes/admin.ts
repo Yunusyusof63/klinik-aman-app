@@ -387,9 +387,9 @@ adminRoute.get('/admin/pelanggan', async (c) => {
       `;
 
   const senarai = pelanggan.map((r: any) => `
-    <div class="row">
+    <div class="row" style="padding:7px 0;">
       <span>
-        <a href="/admin/pelanggan/${r.id}"><b>${escapeHtml(r.nama)}</b></a><br/>
+        <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
         <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span>
       </span>
     </div>
