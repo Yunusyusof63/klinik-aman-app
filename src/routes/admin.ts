@@ -404,11 +404,13 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const id = c.req.param('id');
-  const rows = await db`SELECT id, nama, no_kp, no_telefon, alamat, dicipta_pada FROM pesakit_profil WHERE id = ${id}`;
+  const rows = await db`SELECT id, nama, no_kp, no_telefon, alamat, token, dicipta_pada FROM pesakit_profil WHERE id = ${id}`;
   if (rows.length === 0) {
     return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Pelanggan tidak dijumpai.</p>' }));
   }
   const p = rows[0] as any;
+  const url = new URL(c.req.url);
+  const pautanPeribadi = `${url.protocol}//${url.host}/p/${p.token}`;
   const lawatan = await db`
     SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
     FROM pesakit_giliran g
@@ -440,6 +442,12 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <p class="muted">No. Telefon: ${escapeHtml(p.no_telefon)}</p>
       <p class="muted">Alamat: ${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">Daftar sejak: ${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
+    </div>
+    <div class="card">
+      <h2>Pautan Peribadi Pelanggan</h2>
+      <p class="muted" style="margin-top:0;">Pautan ni khas untuk <b>${escapeHtml(p.nama)}</b> sahaja — buka terus kenal dia, TAK minta isi borang lagi, terus boleh tekan butang dapatkan no. giliran. Hantar sekali pada pelanggan (WhatsApp/SMS), dia simpan &amp; guna semula untuk setiap lawatan akan datang.</p>
+      <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
+      <a class="btn" style="margin-top:8px;display:inline-block;" href="https://wa.me/?text=${encodeURIComponent(`Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}, ${p.nama}:\n${pautanPeribadi}`)}" target="_blank">Hantar via WhatsApp</a>
     </div>
     <div class="card">
       <h2>Sejarah Lawatan (${lawatan.length})</h2>
