@@ -4,6 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
 import { buatSijilMcPdf } from '../pdf';
+import { getLang, t, butangTukarBahasa } from '../i18n';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -98,29 +99,34 @@ async function requireAuth(c: any, next: any) {
 async function requireOwner(c: any, next: any) {
   const token = getCookie(c, 'admin_sesi');
   const ok = await isOwnerSession(c.env, token);
-  if (!ok) return c.html(page({ title: 'Tiada Akses', appName: 'Klinik', body: '<p style="text-align:center;">Hanya admin utama boleh akses panel ini.</p><p class="top-link" style="text-align:center;"><a href="/admin">Kembali</a></p>' }));
+  if (!ok) {
+    const lang = getLang(c);
+    return c.html(page({ title: t(lang, 'Tiada Akses'), appName: 'Klinik', body: `<p style="text-align:center;">${t(lang, 'Hanya admin utama boleh akses panel ini.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  }
   await next();
 }
 
 adminRoute.get('/admin/login', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const body = `
-    <h1>Log Masuk Admin</h1>
+    <h1>${t(lang, 'Log Masuk Admin')}</h1>
     <div class="card">
       <form method="post" action="/admin/login">
-        <label>Nama Staff (kosongkan jika admin utama)</label>
+        <label>${t(lang, 'Nama Staff (kosongkan jika admin utama)')}</label>
         <input name="nama" autocomplete="off" />
-        <label>Kata Laluan</label>
+        <label>${t(lang, 'Kata Laluan')}</label>
         <input name="kata_laluan" type="password" required />
-        <button type="submit">Log Masuk</button>
+        <button type="submit">${t(lang, 'Log Masuk')}</button>
       </form>
     </div>
   `;
-  return c.html(page({ title: 'Log Masuk Admin', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/login', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
   const kataLaluan = String(form.get('kata_laluan') || '');
@@ -136,19 +142,19 @@ adminRoute.post('/admin/login', async (c) => {
 
   if (!token) {
     const body = `
-      <h1>Log Masuk Admin</h1>
+      <h1>${t(lang, 'Log Masuk Admin')}</h1>
       <div class="card">
-        <p style="color:var(--danger);">Nama / kata laluan salah. Sila cuba lagi.</p>
+        <p style="color:var(--danger);">${t(lang, 'Nama / kata laluan salah. Sila cuba lagi.')}</p>
         <form method="post" action="/admin/login">
-          <label>Nama Staff (kosongkan jika admin utama)</label>
+          <label>${t(lang, 'Nama Staff (kosongkan jika admin utama)')}</label>
           <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
-          <label>Kata Laluan</label>
+          <label>${t(lang, 'Kata Laluan')}</label>
           <input name="kata_laluan" type="password" required />
-          <button type="submit">Log Masuk</button>
+          <button type="submit">${t(lang, 'Log Masuk')}</button>
         </form>
       </div>
     `;
-    return c.html(page({ title: 'Log Masuk Admin', appName: tetapan.nama_klinik, body }));
+    return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   c.header('Set-Cookie', setCookie('admin_sesi', token));
   return c.redirect('/admin');
@@ -164,6 +170,7 @@ adminRoute.use('/admin/*', requireAuth);
 
 adminRoute.get('/admin', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
   const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
@@ -182,22 +189,22 @@ adminRoute.get('/admin', async (c) => {
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
-      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ' <span class="muted">(ditunda)</span>' : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit} minit lagi)</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
-      <form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>
+      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ` <span class="muted">(${t(lang, 'ditunda')})</span>` : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit}${t(lang, ' minit lagi)')}</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
+      <form method="post" action="/admin/panggil/${r.id}"><button type="submit">${t(lang, 'Panggil')}</button></form>
     </div>
-  `).join('') || '<p class="muted">Tiada pesakit menunggu.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
 
   const sedangBody = sedang ? `
     <div class="queue-number">${sedang.no_giliran}</div>
     <p class="muted" style="text-align:center;">${escapeHtml(sedang.nama)}</p>
     <div class="actions">
-      <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">Tandakan Selesai</button></form>
-      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm('Tunda ${escapeHtml(sedang.nama)}? Dia akan dimasukkan semula ke hujung senarai menunggu.');"><button type="submit" class="btn-secondary">Tunda (Belum Sampai)</button></form>
-      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">Rekod Bayaran / Resit</a>
-      <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">Jana Sijil Cuti Sakit</a>
-      <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">Rekod Perubatan</a>
+      <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
+      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${JSON.stringify(t(lang, 'Tunda '))} + ${JSON.stringify(sedang.nama)} + ${JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.'))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
+      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Rekod Bayaran / Resit')}</a>
+      <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">${t(lang, 'Jana Sijil Cuti Sakit')}</a>
+      <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">${t(lang, 'Rekod Perubatan')}</a>
     </div>
-  ` : '<p class="muted" style="text-align:center;padding:20px 0;margin:0;">Tiada pesakit sedang dilayan.</p>';
+  ` : `<p class="muted" style="text-align:center;padding:20px 0;margin:0;">${t(lang, 'Tiada pesakit sedang dilayan.')}</p>`;
 
   // Baris gabungan untuk kad "Pengurusan Giliran" — pesakit sedang dilayan
   // (jika ada) diletak dahulu, diikuti baki senarai menunggu, dihadkan 4 baris
@@ -214,16 +221,16 @@ adminRoute.get('/admin', async (c) => {
     <div class="giliran2-row">
       <span class="giliran2-no">#${r.no_giliran}</span>
       <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
-      <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? 'Sedang Dilayan' : 'Menunggu'}</span>
+      <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? t(lang, 'Sedang Dilayan') : t(lang, 'Menunggu')}</span>
       ${
         r.status === 'dipanggil'
-          ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">Selesai</button></form>`
-          : `<form method="post" action="/admin/panggil/${r.id}"><button type="submit">Panggil</button></form>`
+          ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Selesai')}</button></form>`
+          : `<form method="post" action="/admin/panggil/${r.id}"><button type="submit">${t(lang, 'Panggil')}</button></form>`
       }
     </div>`
         )
         .join('')
-    : '<p class="muted" style="padding:8px 0;">Tiada pesakit dalam giliran hari ini.</p>';
+    : `<p class="muted" style="padding:8px 0;">${t(lang, 'Tiada pesakit dalam giliran hari ini.')}</p>`;
 
   const panggilSeterusnyaId = menunggu.length ? menunggu[0].id : null;
 
@@ -238,32 +245,33 @@ adminRoute.get('/admin', async (c) => {
         </div>
       </div>
       <div class="dash2-actions">
+        ${butangTukarBahasa(lang, c.req.path)}
         <span class="dash2-bell">${ikon2.loceng}${stokRendah.length ? `<span class="dash2-bell-badge">${stokRendah.length}</span>` : ''}</span>
         <a href="javascript:void(0)" onclick="document.getElementById('menuUtama').open=true" class="dash2-avatar" style="text-decoration:none;color:#fff;">A</a>
       </div>
     </div>
 
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
-      <summary>&#9776; Menu Penuh</summary>
+      <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
-        <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>Log keluar</a>
-        <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>Tetapan Klinik</a>
-        <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>Paparan</a>
-        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>Akaun Klinik</a>
-        <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>Staff</a>
-        <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>Kehadiran</a>
-        <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>Senarai Pelanggan</a>
-        <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>Doktor</a>
-        <a href="/admin/ubat"><span class="nav-ikon">${ikonNav.ubat}</span>Stok Ubat</a>
-        <a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>Bekalan Ubat (Resit Pembekal)</a>
-        <a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>Pembekal</a>
-        <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>Rekod Perubatan</a>
+        <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>${t(lang, 'Log keluar')}</a>
+        <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>
+        <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
+        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Akaun Klinik')}</a>
+        <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
+        <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
+        <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>
+        <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>${t(lang, 'Doktor')}</a>
+        <a href="/admin/ubat"><span class="nav-ikon">${ikonNav.ubat}</span>${t(lang, 'Stok Ubat')}</a>
+        <a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>${t(lang, 'Bekalan Ubat (Resit Pembekal)')}</a>
+        <a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>${t(lang, 'Pembekal')}</a>
+        <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Rekod Perubatan')}</a>
       </div>
     </details>
 
     <div class="dash2-welcome">
       <div>
-        <h1 style="margin:0;">Selamat Datang, Admin</h1>
+        <h1 style="margin:0;">${t(lang, 'Selamat Datang, Admin')}</h1>
         <div class="dash2-welcome-date">${ikon2.temujanji}<span>${tarikhMalaysiaPenuh()}</span></div>
       </div>
       <div class="dash2-pulse">${ikon2.nadi}</div>
@@ -271,67 +279,67 @@ adminRoute.get('/admin', async (c) => {
 
     <div class="stat-grid2">
       <div class="stat-card2 stat-card2-brand">
-        <p class="stat-card2-label">${ikonStat.pesakit} Pesakit Hari Ini</p>
+        <p class="stat-card2-label">${ikonStat.pesakit} ${t(lang, 'Pesakit Hari Ini')}</p>
         <p class="stat-card2-value">${pesakitHariIni[0].n}</p>
       </div>
       <div class="stat-card2 stat-card2-gold">
-        <p class="stat-card2-label">${ikonStat.menunggu} Menunggu</p>
+        <p class="stat-card2-label">${ikonStat.menunggu} ${t(lang, 'Menunggu')}</p>
         <p class="stat-card2-value">${menunggu.length}</p>
       </div>
       <div class="stat-card2 stat-card2-teal">
-        <p class="stat-card2-label">${ikonStat.pesakit} Sedang Dilayan</p>
+        <p class="stat-card2-label">${ikonStat.pesakit} ${t(lang, 'Sedang Dilayan')}</p>
         <p class="stat-card2-value">${sedang ? 1 : 0}</p>
       </div>
       <div class="stat-card2 stat-card2-green">
-        <p class="stat-card2-label">${ikonStat.selesai} Selesai</p>
+        <p class="stat-card2-label">${ikonStat.selesai} ${t(lang, 'Selesai')}</p>
         <p class="stat-card2-value">${selesaiHariIni[0].n}</p>
       </div>
     </div>
 
     <div class="dash2-section-head">
-      <h2>Pengurusan Giliran</h2>
-      <a href="#senarai-menunggu">Lihat Semua &rsaquo;</a>
+      <h2>${t(lang, 'Pengurusan Giliran')}</h2>
+      <a href="#senarai-menunggu">${t(lang, 'Lihat Semua ›')}</a>
     </div>
     <div class="dash2-card-body">
       ${girlianRingkasHtml}
       ${
         panggilSeterusnyaId
-          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"><button type="submit" class="btn-panggil-semua">${ikon2.megafon}Panggil Seterusnya</button></form>`
-          : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}Tiada Pesakit Menunggu</button>`
+          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
+          : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}${t(lang, 'Tiada Pesakit Menunggu')}</button>`
       }
     </div>
 
-    <h2>Menu Pengurusan</h2>
+    <h2>${t(lang, 'Menu Pengurusan')}</h2>
     <div class="menu2-grid">
-      <a class="menu2-item" href="/admin/pelanggan"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.pelanggan}</span>Pesakit</a>
-      <a class="menu2-item" href="/giliran"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.daftar}</span>Pendaftaran</a>
-      <a class="menu2-item" href="/paparan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.paparan}</span>Giliran</a>
-      <a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>Rekod Rawatan</a>
-      <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>Doktor &amp; Staf</a>
-      <div class="menu2-item" style="opacity:.6;"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>Temujanji<span class="soon">Akan datang</span></span></div>
-      <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>Farmasi</a>
-      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>Laporan</a>
+      <a class="menu2-item" href="/admin/pelanggan"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.pelanggan}</span>${t(lang, 'Pesakit')}</a>
+      <a class="menu2-item" href="/giliran"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.daftar}</span>${t(lang, 'Pendaftaran')}</a>
+      <a class="menu2-item" href="/paparan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.paparan}</span>${t(lang, 'Giliran')}</a>
+      <a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>${t(lang, 'Rekod Rawatan')}</a>
+      <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>
+      <div class="menu2-item" style="opacity:.6;"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}<span class="soon">${t(lang, 'Akan datang')}</span></span></div>
+      <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>
+      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan')}</a>
     </div>
 
     <div class="card" id="senarai-menunggu">
-      <h2 style="margin-top:0;">Senarai Menunggu Penuh (${menunggu.length})</h2>
+      <h2 style="margin-top:0;">${t(lang, 'Senarai Menunggu Penuh (')}${menunggu.length})</h2>
       ${senarai}
     </div>
 
     <div class="dark-card">
-      <h2 style="color:#fff;margin-top:0;">Sedang Dilayan — Tindakan Lanjut</h2>
+      <h2 style="color:#fff;margin-top:0;">${t(lang, 'Sedang Dilayan — Tindakan Lanjut')}</h2>
       ${sedangBody}
     </div>
 
     <nav class="bottom-nav2">
-      <a href="/admin" class="active">${ikon2.rumah}Utama</a>
-      <a href="/admin/pelanggan">${ikonNav.pelanggan}Pesakit</a>
-      <a href="/paparan">${ikonNav.paparan}Giliran</a>
-      <a href="/admin/akaun">${ikon2.carta}Laporan</a>
-      <a href="/admin/tetapan">${ikon2.profil}Profil</a>
+      <a href="/admin" class="active">${ikon2.rumah}${t(lang, 'Utama')}</a>
+      <a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>
+      <a href="/paparan">${ikonNav.paparan}${t(lang, 'Giliran')}</a>
+      <a href="/admin/akaun">${ikon2.carta}${t(lang, 'Laporan')}</a>
+      <a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>
     </nav>
   `;
-  return c.html(page({ title: 'Admin', appName: tetapan.nama_klinik, body, refresh: 20 }));
+  return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/panggil/:id', async (c) => {
@@ -360,6 +368,7 @@ adminRoute.post('/admin/tunda/:id', async (c) => {
 
 adminRoute.get('/admin/pelanggan', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
   const pelanggan = q
@@ -381,32 +390,33 @@ adminRoute.get('/admin/pelanggan', async (c) => {
     <div class="row">
       <span>
         <a href="/admin/pelanggan/${r.id}"><b>${escapeHtml(r.nama)}</b></a><br/>
-        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} lawatan</span>
+        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada pelanggan dijumpai.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Senarai Pelanggan</h2>
+      <h2>${t(lang, 'Senarai Pelanggan')}</h2>
       <form method="get" action="/admin/pelanggan" style="margin-bottom:10px;">
-        <input name="q" placeholder="Cari nama / no. telefon / no. K/P" value="${escapeHtml(q)}" />
+        <input name="q" placeholder="${t(lang, 'Cari nama / no. telefon / no. K/P')}" value="${escapeHtml(q)}" />
       </form>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Senarai Pelanggan', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Senarai Pelanggan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
   const rows = await db`SELECT id, nama, no_kp, no_telefon, alamat, token, dicipta_pada FROM pesakit_profil WHERE id = ${id}`;
   if (rows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Pelanggan tidak dijumpai.</p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Pelanggan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const p = rows[0] as any;
   const url = new URL(c.req.url);
@@ -418,43 +428,43 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
     WHERE g.profil_id = ${id}
     ORDER BY g.dicipta_pada DESC
   `;
-  const statusLabel: Record<string, string> = { menunggu: 'Menunggu', dipanggil: 'Sedang Dilayan', selesai: 'Selesai' };
+  const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
 
   const senaraiLawatan = lawatan.map((r: any) => `
     <div class="row">
       <span>
         #${r.no_giliran} — ${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')}
-        ${r.diagnosis ? `<br/><span class="muted">Diagnosis: ${escapeHtml(r.diagnosis)}</span>` : ''}
+        ${r.diagnosis ? `<br/><span class="muted">${t(lang, 'Diagnosis: ')}${escapeHtml(r.diagnosis)}</span>` : ''}
       </span>
       <span>
         <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
-        <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? 'Lihat/Edit Rekod' : 'Tambah Rekod'}</a>
+        <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? t(lang, 'Lihat/Edit Rekod') : t(lang, 'Tambah Rekod')}</a>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada rekod lawatan lagi.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada rekod lawatan lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/pelanggan">Kembali ke Senarai Pelanggan</a></p>
+    <p class="top-link"><a href="/admin/pelanggan">${t(lang, 'Kembali ke Senarai Pelanggan')}</a></p>
     <div class="card">
       <h2>${escapeHtml(p.nama)}</h2>
-      <p class="muted">No. K/P: ${escapeHtml(p.no_kp || '-')}</p>
-      <p class="muted">No. Telefon: ${escapeHtml(p.no_telefon)}</p>
-      <p class="muted">Alamat: ${escapeHtml(p.alamat || '-')}</p>
-      <p class="muted">Daftar sejak: ${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
+      <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
+      <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
+      <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
+      <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>
     <div class="card">
-      <h2>Pautan Peribadi Pelanggan</h2>
-      <p class="muted" style="margin-top:0;">Pautan ni khas untuk <b>${escapeHtml(p.nama)}</b> sahaja — buka terus kenal dia, TAK minta isi borang lagi, terus boleh tekan butang dapatkan no. giliran. Hantar sekali pada pelanggan (WhatsApp/SMS), dia simpan &amp; guna semula untuk setiap lawatan akan datang.</p>
+      <h2>${t(lang, 'Pautan Peribadi Pelanggan')}</h2>
+      <p class="muted" style="margin-top:0;">${t(lang, 'Pautan ni khas untuk ')}<b>${escapeHtml(p.nama)}</b>${t(lang, ' sahaja — buka terus kenal dia, TAK minta isi borang lagi, terus boleh tekan butang dapatkan no. giliran. Hantar sekali pada pelanggan (WhatsApp/SMS), dia simpan & guna semula untuk setiap lawatan akan datang.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-      <a class="btn" style="margin-top:8px;display:inline-block;" href="https://wa.me/?text=${encodeURIComponent(`Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}, ${p.nama}:\n${pautanPeribadi}`)}" target="_blank">Hantar via WhatsApp</a>
+      <a class="btn" style="margin-top:8px;display:inline-block;" href="https://wa.me/?text=${encodeURIComponent(`Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}, ${p.nama}:\n${pautanPeribadi}`)}" target="_blank">${t(lang, 'Hantar via WhatsApp')}</a>
     </div>
     <div class="card">
-      <h2>Sejarah Lawatan (${lawatan.length})</h2>
+      <h2>${t(lang, 'Sejarah Lawatan (')}${lawatan.length})</h2>
       ${senaraiLawatan}
     </div>
   `;
-  return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.use('/admin/staff', requireOwner);
@@ -462,6 +472,7 @@ adminRoute.use('/admin/staff/*', requireOwner);
 
 adminRoute.get('/admin/staff', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const staff = await db`SELECT id, nama, aktif, dicipta_pada FROM admin_staff ORDER BY dicipta_pada DESC`;
   const tambah = c.req.query('tambah') === '1';
@@ -469,45 +480,45 @@ adminRoute.get('/admin/staff', async (c) => {
 
   const senarai = staff.map((r: any) => `
     <div class="row">
-      <span>${escapeHtml(r.nama)} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}</span>
+      <span>${escapeHtml(r.nama)} ${r.aktif ? '' : `<span class="muted">${t(lang, '(nyahaktif)')}</span>`}</span>
       <span>
         <form method="post" action="/admin/staff/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
-          <button type="submit">${r.aktif ? 'Nyahaktifkan' : 'Aktifkan'}</button>
+          <button type="submit">${r.aktif ? t(lang, 'Nyahaktifkan') : t(lang, 'Aktifkan')}</button>
         </form>
-        <form method="post" action="/admin/staff/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam akaun ${escapeHtml(r.nama)}?');">
-          <button type="submit">Padam</button>
+        <form method="post" action="/admin/staff/${r.id}/padam" style="display:inline;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam akaun '))} + ${JSON.stringify(r.nama)} + '?');">
+          <button type="submit">${t(lang, 'Padam')}</button>
         </form>
       </span>
     </div>
     <div class="row">
       <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;">
-        <input name="kata_laluan_baru" type="password" placeholder="Kata laluan baru" required style="flex:1;" />
-        <button type="submit">Set Semula Kata Laluan</button>
+        <input name="kata_laluan_baru" type="password" placeholder="${t(lang, 'Kata laluan baru')}" required style="flex:1;" />
+        <button type="submit">${t(lang, 'Set Semula Kata Laluan')}</button>
       </form>
     </div>
-  `).join('') || '<p class="muted">Tiada akaun staff lagi.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada akaun staff lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Tambah Akaun Staff</h2>
-      ${tambah ? '<p style="color:var(--brand);">Akaun staff berjaya ditambah.</p>' : ''}
-      ${ralat === 'wujud' ? '<p style="color:var(--danger);">Nama staff tu dah wujud. Guna nama lain.</p>' : ''}
+      <h2>${t(lang, 'Tambah Akaun Staff')}</h2>
+      ${tambah ? `<p style="color:var(--brand);">${t(lang, 'Akaun staff berjaya ditambah.')}</p>` : ''}
+      ${ralat === 'wujud' ? `<p style="color:var(--danger);">${t(lang, 'Nama staff tu dah wujud. Guna nama lain.')}</p>` : ''}
       <form method="post" action="/admin/staff">
-        <label>Nama Staff</label>
+        <label>${t(lang, 'Nama Staff')}</label>
         <input name="nama" autocomplete="off" required />
-        <label>Kata Laluan</label>
+        <label>${t(lang, 'Kata Laluan')}</label>
         <input name="kata_laluan" type="password" autocomplete="off" required />
-        <button type="submit">Tambah Staff</button>
+        <button type="submit">${t(lang, 'Tambah Staff')}</button>
       </form>
     </div>
     <div class="card">
-      <h2>Senarai Akaun Staff</h2>
+      <h2>${t(lang, 'Senarai Akaun Staff')}</h2>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Admin — Staff', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Admin — Staff'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/staff', async (c) => {
@@ -561,6 +572,7 @@ adminRoute.use('/admin/akaun/*', requireOwner);
 
 adminRoute.get('/admin/akaun', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
 
   const bulanQuery = (c.req.query('bulan') || '').trim();
@@ -590,66 +602,66 @@ adminRoute.get('/admin/akaun', async (c) => {
 
   const senaraiPendapatan = pendapatanRows.map((r: any) => `
     <div class="row">
-      <span>${fmtTarikh(r.dicipta_pada)} &middot; Resit ${escapeHtml(r.no_resit)}<br/><span class="muted">${escapeHtml(r.kaedah || 'tunai')}</span></span>
+      <span>${fmtTarikh(r.dicipta_pada)} &middot; ${t(lang, 'Resit')} ${escapeHtml(r.no_resit)}<br/><span class="muted">${escapeHtml(r.kaedah || 'tunai')}</span></span>
       <span>${fmtRm(Number(r.jumlah_rm))}</span>
     </div>
-  `).join('') || '<p class="muted">Tiada pendapatan direkodkan bulan ini.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada pendapatan direkodkan bulan ini.')}</p>`;
 
   const senaraiPerbelanjaan = perbelanjaanRows.map((r: any) => `
     <div class="row">
       <span>${fmtTarikh(r.tarikh)} &middot; ${escapeHtml(r.keterangan)}<br/><span class="muted">${escapeHtml(r.kategori)}</span></span>
       <span>
         ${fmtRm(Number(r.jumlah_rm))}
-        <form method="post" action="/admin/akaun/${r.id}/padam?bulan=${bulan}" style="display:inline;" onsubmit="return confirm('Padam perbelanjaan ini?');">
-          <button type="submit" class="btn-danger" style="padding:4px 10px;margin:0 0 0 6px;font-size:.8rem;">Padam</button>
+        <form method="post" action="/admin/akaun/${r.id}/padam?bulan=${bulan}" style="display:inline;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam perbelanjaan ini?'))});">
+          <button type="submit" class="btn-danger" style="padding:4px 10px;margin:0 0 0 6px;font-size:.8rem;">${t(lang, 'Padam')}</button>
         </form>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada perbelanjaan direkodkan bulan ini.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada perbelanjaan direkodkan bulan ini.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Akaun Klinik — Untung Rugi</h2>
+      <h2>${t(lang, 'Akaun Klinik — Untung Rugi')}</h2>
       <form method="get" action="/admin/akaun" style="margin-bottom:10px;">
-        <label>Pilih Bulan</label>
+        <label>${t(lang, 'Pilih Bulan')}</label>
         <input name="bulan" type="month" value="${bulan}" onchange="this.form.submit()" />
       </form>
-      <div class="row"><span>Jumlah Pendapatan</span><span>${fmtRm(jumlahPendapatan)}</span></div>
-      <div class="row"><span>Jumlah Perbelanjaan</span><span>${fmtRm(jumlahPerbelanjaan)}</span></div>
-      <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? 'Untung Bersih' : 'Rugi Bersih'}</b></span><span style="color:${untungRugi >= 0 ? 'var(--brand)' : 'var(--danger)'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
+      <div class="row"><span>${t(lang, 'Jumlah Pendapatan')}</span><span>${fmtRm(jumlahPendapatan)}</span></div>
+      <div class="row"><span>${t(lang, 'Jumlah Perbelanjaan')}</span><span>${fmtRm(jumlahPerbelanjaan)}</span></div>
+      <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? t(lang, 'Untung Bersih') : t(lang, 'Rugi Bersih')}</b></span><span style="color:${untungRugi >= 0 ? 'var(--brand)' : 'var(--danger)'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
     </div>
     <div class="card">
-      <h2>Tambah Perbelanjaan</h2>
+      <h2>${t(lang, 'Tambah Perbelanjaan')}</h2>
       <form method="post" action="/admin/akaun?bulan=${bulan}">
-        <label>Tarikh</label>
+        <label>${t(lang, 'Tarikh')}</label>
         <input name="tarikh" type="date" value="${tarikhSemasa}" required />
-        <label>Kategori</label>
+        <label>${t(lang, 'Kategori')}</label>
         <select name="kategori">
-          <option value="sewa">Sewa</option>
-          <option value="utiliti">Utiliti</option>
-          <option value="gaji">Gaji</option>
-          <option value="ubat_bekalan">Ubat / Bekalan</option>
-          <option value="lain-lain" selected>Lain-lain</option>
+          <option value="sewa">${t(lang, 'Sewa')}</option>
+          <option value="utiliti">${t(lang, 'Utiliti')}</option>
+          <option value="gaji">${t(lang, 'Gaji')}</option>
+          <option value="ubat_bekalan">${t(lang, 'Ubat / Bekalan')}</option>
+          <option value="lain-lain" selected>${t(lang, 'Lain-lain')}</option>
         </select>
-        <label>Keterangan</label>
+        <label>${t(lang, 'Keterangan')}</label>
         <input name="keterangan" required />
-        <label>Jumlah (RM)</label>
+        <label>${t(lang, 'Jumlah (RM)')}</label>
         <input name="jumlah_rm" type="number" step="0.01" min="0" required />
-        <button type="submit">Tambah Perbelanjaan</button>
+        <button type="submit">${t(lang, 'Tambah Perbelanjaan')}</button>
       </form>
     </div>
     <div class="card">
-      <h2>Pendapatan Bulan Ini</h2>
+      <h2>${t(lang, 'Pendapatan Bulan Ini')}</h2>
       ${senaraiPendapatan}
     </div>
     <div class="card">
-      <h2>Perbelanjaan Bulan Ini</h2>
+      <h2>${t(lang, 'Perbelanjaan Bulan Ini')}</h2>
       ${senaraiPerbelanjaan}
     </div>
   `;
-  return c.html(page({ title: 'Akaun Klinik', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Akaun Klinik'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/akaun', async (c) => {
@@ -675,6 +687,7 @@ adminRoute.post('/admin/akaun/:id/padam', async (c) => {
 
 adminRoute.get('/admin/doktor', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const senaraiDoktor = await db`SELECT id, nama, no_pendaftaran, aktif, syif_mula, syif_akhir FROM doktor ORDER BY dicipta_pada DESC`;
 
@@ -683,44 +696,44 @@ adminRoute.get('/admin/doktor', async (c) => {
   const senarai = senaraiDoktor.map((r: any) => `
     <div class="row">
       <span>
-        ${escapeHtml(r.nama)}${r.no_pendaftaran ? ' &middot; ' + escapeHtml(r.no_pendaftaran) : ''} ${r.aktif ? '' : '<span class="muted">(nyahaktif)</span>'}
-        ${r.syif_mula && r.syif_akhir ? `<br/><span class="muted">Syif: ${fmtMasa(r.syif_mula)} – ${fmtMasa(r.syif_akhir)}</span>` : ''}
+        ${escapeHtml(r.nama)}${r.no_pendaftaran ? ' &middot; ' + escapeHtml(r.no_pendaftaran) : ''} ${r.aktif ? '' : `<span class="muted">${t(lang, '(nyahaktif)')}</span>`}
+        ${r.syif_mula && r.syif_akhir ? `<br/><span class="muted">${t(lang, 'Syif: ')}${fmtMasa(r.syif_mula)} – ${fmtMasa(r.syif_akhir)}</span>` : ''}
       </span>
       <span>
         <form method="post" action="/admin/doktor/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
-          <button type="submit">${r.aktif ? 'Nyahaktifkan' : 'Aktifkan'}</button>
+          <button type="submit">${r.aktif ? t(lang, 'Nyahaktifkan') : t(lang, 'Aktifkan')}</button>
         </form>
-        <form method="post" action="/admin/doktor/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama)}?');">
-          <button type="submit">Padam</button>
+        <form method="post" action="/admin/doktor/${r.id}/padam" style="display:inline;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam '))} + ${JSON.stringify(r.nama)} + '?');">
+          <button type="submit">${t(lang, 'Padam')}</button>
         </form>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada doktor didaftarkan lagi.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada doktor didaftarkan lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Tambah Doktor</h2>
+      <h2>${t(lang, 'Tambah Doktor')}</h2>
       <form method="post" action="/admin/doktor">
-        <label>Nama Doktor</label>
+        <label>${t(lang, 'Nama Doktor')}</label>
         <input name="nama" required />
-        <label>No. Pendaftaran (pilihan)</label>
+        <label>${t(lang, 'No. Pendaftaran (pilihan)')}</label>
         <input name="no_pendaftaran" />
-        <label>Waktu Mula Syif (pilihan)</label>
+        <label>${t(lang, 'Waktu Mula Syif (pilihan)')}</label>
         <input name="syif_mula" type="time" />
-        <label>Waktu Akhir Syif (pilihan)</label>
+        <label>${t(lang, 'Waktu Akhir Syif (pilihan)')}</label>
         <input name="syif_akhir" type="time" />
-        <p class="muted">Isi waktu syif supaya sistem boleh cadangkan doktor ini secara automatik bila jana sijil cuti sakit ikut waktu. Kosongkan jika tak perlu.</p>
-        <button type="submit">Tambah Doktor</button>
+        <p class="muted">${t(lang, 'Isi waktu syif supaya sistem boleh cadangkan doktor ini secara automatik bila jana sijil cuti sakit ikut waktu. Kosongkan jika tak perlu.')}</p>
+        <button type="submit">${t(lang, 'Tambah Doktor')}</button>
       </form>
     </div>
     <div class="card">
-      <h2>Senarai Doktor</h2>
+      <h2>${t(lang, 'Senarai Doktor')}</h2>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Doktor', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Doktor'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/doktor', async (c) => {
@@ -755,6 +768,7 @@ adminRoute.post('/admin/doktor/:id/padam', async (c) => {
 
 adminRoute.get('/admin/ubat', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
   const senaraiUbat = q
@@ -770,46 +784,46 @@ adminRoute.get('/admin/ubat', async (c) => {
       <span>
         <form method="post" action="/admin/ubat/${r.id}/kemaskini" style="display:inline-flex;gap:6px;align-items:center;">
           <input name="kuantiti" type="number" value="${r.kuantiti}" style="width:80px;" required />
-          <button type="submit">Kemaskini</button>
+          <button type="submit">${t(lang, 'Kemaskini')}</button>
         </form>
-        <form method="post" action="/admin/ubat/${r.id}/jual" style="display:inline-flex;gap:6px;align-items:center;margin-top:6px;" onsubmit="return confirm('Rekod jualan/penggunaan ${escapeHtml(r.nama_ubat)}? Stok akan dikurangkan.');">
-          <input name="kuantiti" type="number" min="1" placeholder="Jual/guna" style="width:90px;" required />
-          <button type="submit" class="btn-secondary">Jual/Guna</button>
+        <form method="post" action="/admin/ubat/${r.id}/jual" style="display:inline-flex;gap:6px;align-items:center;margin-top:6px;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Rekod jualan/penggunaan '))} + ${JSON.stringify(r.nama_ubat)} + ${JSON.stringify(t(lang, '? Stok akan dikurangkan.'))});">
+          <input name="kuantiti" type="number" min="1" placeholder="${t(lang, 'Jual/guna')}" style="width:90px;" required />
+          <button type="submit" class="btn-secondary">${t(lang, 'Jual/Guna')}</button>
         </form>
-        <form method="post" action="/admin/ubat/${r.id}/padam" style="display:inline;margin-top:6px;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_ubat)}?');">
-          <button type="submit" class="btn-danger">Padam</button>
+        <form method="post" action="/admin/ubat/${r.id}/padam" style="display:inline;margin-top:6px;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam '))} + ${JSON.stringify(r.nama_ubat)} + '?');">
+          <button type="submit" class="btn-danger">${t(lang, 'Padam')}</button>
         </form>
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada ubat didaftarkan lagi.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada ubat didaftarkan lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Tambah Ubat</h2>
+      <h2>${t(lang, 'Tambah Ubat')}</h2>
       <form method="post" action="/admin/ubat">
-        <label>Nama Ubat</label>
+        <label>${t(lang, 'Nama Ubat')}</label>
         <input name="nama_ubat" required />
-        <label>Kuantiti</label>
+        <label>${t(lang, 'Kuantiti')}</label>
         <input name="kuantiti" type="number" min="0" value="0" required />
-        <label>Unit (cth: biji, botol, tiub)</label>
+        <label>${t(lang, 'Unit (cth: biji, botol, tiub)')}</label>
         <input name="unit" value="biji" />
-        <label>Nota (pilihan)</label>
+        <label>${t(lang, 'Nota (pilihan)')}</label>
         <input name="nota" />
-        <button type="submit">Tambah Ubat</button>
+        <button type="submit">${t(lang, 'Tambah Ubat')}</button>
       </form>
     </div>
     <div class="card">
-      <h2>Senarai Stok Ubat</h2>
+      <h2>${t(lang, 'Senarai Stok Ubat')}</h2>
       <form method="get" action="/admin/ubat" style="margin-bottom:12px;">
-        <input name="q" placeholder="Cari nama ubat..." value="${escapeHtml(q)}" />
-        <button type="submit">Cari</button>
+        <input name="q" placeholder="${t(lang, 'Cari nama ubat...')}" value="${escapeHtml(q)}" />
+        <button type="submit">${t(lang, 'Cari')}</button>
       </form>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Stok Ubat', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Stok Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/ubat', async (c) => {
@@ -851,6 +865,7 @@ adminRoute.post('/admin/ubat/:id/padam', async (c) => {
 
 adminRoute.get('/admin/supplier', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
   const senaraiPembekal = q
@@ -869,51 +884,51 @@ adminRoute.get('/admin/supplier', async (c) => {
         ${r.nama_kenalan ? ' &middot; ' + escapeHtml(r.nama_kenalan) : ''}
         ${r.no_telefon ? ' &middot; ' + escapeHtml(r.no_telefon) : ''}
         ${r.alamat ? `<br/><span class="muted">${escapeHtml(r.alamat)}</span>` : ''}
-        ${r.barang_dibekalkan ? `<br/><span class="muted">Bekalan: ${escapeHtml(r.barang_dibekalkan)}</span>` : ''}
+        ${r.barang_dibekalkan ? `<br/><span class="muted">${t(lang, 'Bekalan: ')}${escapeHtml(r.barang_dibekalkan)}</span>` : ''}
         ${r.nota ? `<br/><span class="muted">${escapeHtml(r.nota)}</span>` : ''}
-        <br/><span class="muted">Pautan Scan: <a href="${pautanScan}" target="_blank" rel="noopener">${pautanScan}</a></span>
-        ${r.no_telefon ? `<br/><a class="btn btn-secondary" style="margin-top:6px;background:#25D366;" target="_blank" rel="noopener" href="https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent('Salam, ini pautan khas untuk ' + r.nama_syarikat + ' imbas & hantar resit penghantaran ubat/bekalan ke ' + tetapan.nama_klinik + ': ' + pautanScan)}">📲 Kongsi Pautan ke WhatsApp</a>` : ''}
+        <br/><span class="muted">${t(lang, 'Pautan Scan: ')}<a href="${pautanScan}" target="_blank" rel="noopener">${pautanScan}</a></span>
+        ${r.no_telefon ? `<br/><a class="btn btn-secondary" style="margin-top:6px;background:#25D366;" target="_blank" rel="noopener" href="https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent((lang === 'en' ? `Hi, here's a special link for ${r.nama_syarikat} to scan & send the delivery receipt for medicine/supplies to ${tetapan.nama_klinik}: ` : 'Salam, ini pautan khas untuk ' + r.nama_syarikat + ' imbas & hantar resit penghantaran ubat/bekalan ke ' + tetapan.nama_klinik + ': ') + pautanScan)}">${t(lang, '📲 Kongsi Pautan ke WhatsApp')}</a>` : ''}
       </span>
       <span>
-        <form method="post" action="/admin/supplier/${r.id}/padam" style="display:inline;" onsubmit="return confirm('Padam ${escapeHtml(r.nama_syarikat)}?');">
-          <button type="submit">Padam</button>
+        <form method="post" action="/admin/supplier/${r.id}/padam" style="display:inline;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam '))} + ${JSON.stringify(r.nama_syarikat)} + '?');">
+          <button type="submit">${t(lang, 'Padam')}</button>
         </form>
       </span>
     </div>
   `;
-  }).join('') || '<p class="muted">Tiada pembekal didaftarkan lagi.</p>';
+  }).join('') || `<p class="muted">${t(lang, 'Tiada pembekal didaftarkan lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Tambah Pembekal</h2>
+      <h2>${t(lang, 'Tambah Pembekal')}</h2>
       <form method="post" action="/admin/supplier">
-        <label>Nama Syarikat</label>
+        <label>${t(lang, 'Nama Syarikat')}</label>
         <input name="nama_syarikat" required />
-        <label>Nama Kenalan (pilihan)</label>
+        <label>${t(lang, 'Nama Kenalan (pilihan)')}</label>
         <input name="nama_kenalan" />
-        <label>No. Telefon (pilihan)</label>
+        <label>${t(lang, 'No. Telefon (pilihan)')}</label>
         <input name="no_telefon" />
-        <label>Alamat (pilihan)</label>
+        <label>${t(lang, 'Alamat (pilihan)')}</label>
         <input name="alamat" />
-        <label>Barang Dibekalkan (pilihan)</label>
+        <label>${t(lang, 'Barang Dibekalkan (pilihan)')}</label>
         <input name="barang_dibekalkan" />
-        <label>Nota (pilihan)</label>
+        <label>${t(lang, 'Nota (pilihan)')}</label>
         <input name="nota" />
-        <button type="submit">Tambah Pembekal</button>
+        <button type="submit">${t(lang, 'Tambah Pembekal')}</button>
       </form>
     </div>
     <div class="card">
-      <h2>Senarai Pembekal</h2>
+      <h2>${t(lang, 'Senarai Pembekal')}</h2>
       <form method="get" action="/admin/supplier" style="margin-bottom:12px;">
-        <input name="q" placeholder="Cari nama syarikat..." value="${escapeHtml(q)}" />
-        <button type="submit">Cari</button>
+        <input name="q" placeholder="${t(lang, 'Cari nama syarikat...')}" value="${escapeHtml(q)}" />
+        <button type="submit">${t(lang, 'Cari')}</button>
       </form>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Pembekal', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Pembekal'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/supplier', async (c) => {
@@ -937,12 +952,18 @@ adminRoute.post('/admin/supplier/:id/padam', async (c) => {
   return c.redirect('/admin/supplier');
 });
 
-const statusPembekalanLabel: Record<string, string> = { menunggu: 'Menunggu Pengesahan', disahkan: 'Disahkan', ditolak: 'Ditolak' };
+// statusPembekalanLabel: dibina ikut lang dalam setiap handler (bukan konstan
+// global) supaya label ikut bahasa yang dipilih pelawat.
+function statusPembekalanLabelFor(lang: 'bm' | 'en'): Record<string, string> {
+  return { menunggu: t(lang, 'Menunggu Pengesahan'), disahkan: t(lang, 'Disahkan'), ditolak: t(lang, 'Ditolak') };
+}
 
 // Senarai resit/invois yang dihantar pembekal melalui portal /pembekal/:token
 // — admin semak & sahkan di sini sebelum stok ubat dikemaskini secara auto.
 adminRoute.get('/admin/pembekalan', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const statusPembekalanLabel = statusPembekalanLabelFor(lang);
   const db = sql(c.env);
   const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
   const rows = await db`
@@ -961,25 +982,27 @@ adminRoute.get('/admin/pembekalan', async (c) => {
           <b>${escapeHtml(r.nama_syarikat)}</b> <span class="badge badge-${r.status === 'menunggu' ? 'menunggu' : r.status === 'disahkan' ? 'selesai' : 'dipanggil'}">${escapeHtml(statusPembekalanLabel[r.status] || r.status)}</span>
           <br/><span class="muted">${bilItem} item${r.jumlah_rm != null ? ` &middot; RM ${Number(r.jumlah_rm).toFixed(2)}` : ''} &middot; ${fmtTarikh(r.dicipta_pada)}</span>
         </span>
-        <a class="btn btn-secondary" href="/admin/pembekalan/${r.id}">Lihat</a>
+        <a class="btn btn-secondary" href="/admin/pembekalan/${r.id}">${t(lang, 'Lihat')}</a>
       </div>
     `;
-  }).join('') || '<p class="muted">Tiada resit pembekal dihantar lagi.</p>';
+  }).join('') || `<p class="muted">${t(lang, 'Tiada resit pembekal dihantar lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Bekalan Ubat (Resit Pembekal)</h2>
-      <p class="muted">Kongsi pautan khas pembekal (lihat di halaman <a href="/admin/supplier">Pembekal</a>) supaya mereka boleh imbas & hantar resit terus dari sini.</p>
+      <h2>${t(lang, 'Bekalan Ubat (Resit Pembekal)')}</h2>
+      <p class="muted">${t(lang, 'Kongsi pautan khas pembekal (lihat di halaman ')}<a href="/admin/supplier">${t(lang, 'Pembekal')}</a>${t(lang, ') supaya mereka boleh imbas & hantar resit terus dari sini.')}</p>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/pembekalan/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const statusPembekalanLabel = statusPembekalanLabelFor(lang);
   const db = sql(c.env);
   const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
   const id = c.req.param('id');
@@ -990,7 +1013,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
     WHERE p.id = ${id}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Rekod tidak dijumpai.</p><p class="top-link" style="text-align:center;"><a href="/admin/pembekalan">Kembali</a></p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Rekod tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin/pembekalan">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   let items: any[] = [];
@@ -1002,57 +1025,57 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
     const senaraiBaca = items.map((it: any) => `<li>${escapeHtml(it.nama)} &middot; ${it.kuantiti} ${escapeHtml(it.unit)}${it.harga_rm != null ? ` &middot; RM ${Number(it.harga_rm).toFixed(2)}` : ''}</li>`).join('');
     const body = `
       <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-      <p class="top-link"><a href="/admin/pembekalan">Kembali</a></p>
+      <p class="top-link"><a href="/admin/pembekalan">${t(lang, 'Kembali')}</a></p>
       <div class="card">
         <p><b>${escapeHtml(r.nama_syarikat)}</b> &middot; <span class="badge badge-${r.status === 'disahkan' ? 'selesai' : 'dipanggil'}">${escapeHtml(statusPembekalanLabel[r.status] || r.status)}</span></p>
         ${gambarHtml}
         <ul>${senaraiBaca}</ul>
-        ${r.jumlah_rm != null ? `<p><b>Jumlah: RM ${Number(r.jumlah_rm).toFixed(2)}</b></p>` : ''}
+        ${r.jumlah_rm != null ? `<p><b>${t(lang, 'Jumlah: ')}RM ${Number(r.jumlah_rm).toFixed(2)}</b></p>` : ''}
         ${r.nota ? `<p class="muted">${escapeHtml(r.nota)}</p>` : ''}
       </div>
     `;
-    return c.html(page({ title: 'Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+    return c.html(page({ title: t(lang, 'Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
 
   const barisItem = items.map((it: any, i: number) => `
     <div class="card" style="margin-bottom:8px;padding:14px;">
-      <label>Nama Barang</label>
+      <label>${t(lang, 'Nama Barang')}</label>
       <input name="item_nama_${i}" value="${escapeHtml(it.nama)}" required />
-      <label>Kuantiti</label>
+      <label>${t(lang, 'Kuantiti')}</label>
       <input name="item_kuantiti_${i}" type="number" min="0" value="${Number(it.kuantiti) || 0}" required />
-      <label>Unit</label>
+      <label>${t(lang, 'Unit')}</label>
       <input name="item_unit_${i}" value="${escapeHtml(it.unit || 'biji')}" />
-      <label>Harga Baris Ini (RM, pilihan)</label>
+      <label>${t(lang, 'Harga Baris Ini (RM, pilihan)')}</label>
       <input name="item_harga_${i}" type="number" step="0.01" min="0" value="${it.harga_rm != null ? Number(it.harga_rm) : ''}" />
     </div>
   `).join('');
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin/pembekalan">Kembali</a></p>
+    <p class="top-link"><a href="/admin/pembekalan">${t(lang, 'Kembali')}</a></p>
     <div class="card">
       <p><b>${escapeHtml(r.nama_syarikat)}</b> &middot; <span class="muted">${fmtTarikh(r.dicipta_pada)}</span></p>
       ${gambarHtml}
-      ${r.nota ? `<p class="muted">Nota pembekal: ${escapeHtml(r.nota)}</p>` : ''}
+      ${r.nota ? `<p class="muted">${t(lang, 'Nota pembekal: ')}${escapeHtml(r.nota)}</p>` : ''}
     </div>
     <form method="post" action="/admin/pembekalan/${r.id}/sahkan">
-      <h2>Semak Item (betulkan jika perlu sebelum sahkan)</h2>
+      <h2>${t(lang, 'Semak Item (betulkan jika perlu sebelum sahkan)')}</h2>
       <input type="hidden" name="bil_item" value="${items.length}" />
       ${barisItem}
       <div class="card">
-        <label>Jumlah Keseluruhan Dibayar (RM)</label>
+        <label>${t(lang, 'Jumlah Keseluruhan Dibayar (RM)')}</label>
         <input name="jumlah_rm" type="number" step="0.01" min="0" value="${r.jumlah_rm != null ? Number(r.jumlah_rm) : ''}" />
-        <p class="muted">Lepas sahkan: stok ubat akan ditambah ikut kuantiti di atas, dan jumlah ini direkod secara auto dalam Akaun Klinik (perbelanjaan — Ubat/Bekalan).</p>
+        <p class="muted">${t(lang, 'Lepas sahkan: stok ubat akan ditambah ikut kuantiti di atas, dan jumlah ini direkod secara auto dalam Akaun Klinik (perbelanjaan — Ubat/Bekalan).')}</p>
         <div class="actions">
-          <button type="submit">✅ Sahkan & Rekod Stok</button>
+          <button type="submit">${t(lang, '✅ Sahkan & Rekod Stok')}</button>
         </div>
       </div>
     </form>
-    <form method="post" action="/admin/pembekalan/${r.id}/tolak" onsubmit="return confirm('Tolak resit ini? Stok TIDAK akan dikemaskini.');">
-      <button type="submit" class="btn-danger">Tolak Resit Ini</button>
+    <form method="post" action="/admin/pembekalan/${r.id}/tolak" onsubmit="return confirm(${JSON.stringify(t(lang, 'Tolak resit ini? Stok TIDAK akan dikemaskini.'))});">
+      <button type="submit" class="btn-danger">${t(lang, 'Tolak Resit Ini')}</button>
     </form>
   `;
-  return c.html(page({ title: 'Semak Bekalan Ubat', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Semak Bekalan Ubat'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/pembekalan/:id/sahkan', async (c) => {
@@ -1111,6 +1134,7 @@ adminRoute.post('/admin/pembekalan/:id/tolak', async (c) => {
 // supaya staff boleh tanda diri sendiri atau rakan sekerja di kaunter yang sama.
 adminRoute.get('/admin/kehadiran', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
 
   const tarikhSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
@@ -1124,8 +1148,8 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar, masuk_lat, masuk_lng, keluar_lat, keluar_lng FROM kehadiran WHERE tarikh = ${tarikh}`;
   const rekodMap = new Map(rekod.map((r: any) => [r.nama_staff, r]));
 
-  const senaraiOrang = [{ id: '', nama: 'Admin Utama' }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string }))];
-  const fmtMasa = (t: any) => t ? new Date(t).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
+  const senaraiOrang = [{ id: '', nama: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string }))];
+  const fmtMasa = (tm: any) => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
   const badgeGps = (lat: any) => lat !== null && lat !== undefined ? ' <span class="muted">&#128205;GPS</span>' : '';
 
   const formGps = (label: 'Masuk' | 'Keluar', action: string, extraHidden: string) => `
@@ -1133,7 +1157,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
       ${extraHidden}
       <input type="hidden" name="lat" class="input-lat" />
       <input type="hidden" name="lng" class="input-lng" />
-      <button type="button" data-label-asal="${label}" onclick="hantarKehadiran(this)">${label}</button>
+      <button type="button" data-label-asal="${t(lang, label)}" onclick="hantarKehadiran(this)">${t(lang, label)}</button>
     </form>`;
 
   const senarai = senaraiOrang.map((o) => {
@@ -1142,9 +1166,9 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     if (!r || !r.masa_masuk) {
       status = isHariIni
         ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
-        : '<span class="muted">Tiada rekod</span>';
+        : `<span class="muted">${t(lang, 'Tiada rekod')}</span>`;
     } else if (!r.masa_keluar) {
-      status = `<span class="badge badge-dipanggil">Masuk ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
+      status = `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
     } else {
       status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)} &ndash; ${fmtMasa(r.masa_keluar)}${badgeGps(r.keluar_lat)}</span>`;
     }
@@ -1152,19 +1176,19 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   }).join('');
 
   const mesejRalat: Record<string, string> = {
-    tiada_gps: 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.',
-    jauh: 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.',
+    tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
+    jauh: t(lang, 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.'),
   };
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     ${ralat && mesejRalat[ralat] ? `<p style="color:var(--danger);">${mesejRalat[ralat]}</p>` : ''}
     <div class="card">
-      <h2>Kehadiran Staff</h2>
-      <p class="muted">${lokasiDitetapkan ? `Kehadiran disahkan guna GPS — staff mesti berada dalam ${tetapan.radius_meter}m dari klinik.` : 'Lokasi klinik belum ditetapkan — pergi Tetapan Klinik untuk aktifkan semakan GPS. Buat masa ini, lokasi GPS tetap direkod tapi tidak disekat.'}</p>
+      <h2>${t(lang, 'Kehadiran Staff')}</h2>
+      <p class="muted">${lokasiDitetapkan ? `${t(lang, 'Kehadiran disahkan guna GPS — staff mesti berada dalam ')}${tetapan.radius_meter}${t(lang, 'm dari klinik.')}` : t(lang, 'Lokasi klinik belum ditetapkan — pergi Tetapan Klinik untuk aktifkan semakan GPS. Buat masa ini, lokasi GPS tetap direkod tapi tidak disekat.')}</p>
       <form method="get" action="/admin/kehadiran" style="margin-bottom:10px;">
-        <label>Tarikh</label>
+        <label>${t(lang, 'Tarikh')}</label>
         <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
       </form>
       ${senarai}
@@ -1172,9 +1196,9 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     <script>
       function hantarKehadiran(btn) {
         var form = btn.closest('form');
-        if (!navigator.geolocation) { alert('Peranti ini tidak menyokong GPS. Sila guna peranti lain.'); return; }
+        if (!navigator.geolocation) { alert(${JSON.stringify(t(lang, 'Peranti ini tidak menyokong GPS. Sila guna peranti lain.'))}); return; }
         btn.disabled = true;
-        btn.textContent = 'Mencari lokasi...';
+        btn.textContent = ${JSON.stringify(t(lang, 'Mencari lokasi...'))};
         navigator.geolocation.getCurrentPosition(function (pos) {
           form.querySelector('.input-lat').value = pos.coords.latitude;
           form.querySelector('.input-lng').value = pos.coords.longitude;
@@ -1187,7 +1211,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
       }
     </script>
   `;
-  return c.html(page({ title: 'Kehadiran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Kehadiran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/kehadiran/masuk', async (c) => {
@@ -1247,6 +1271,7 @@ adminRoute.post('/admin/kehadiran/keluar', async (c) => {
 
 adminRoute.get('/admin/rekod', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
   const senaraiRekod = q
@@ -1270,35 +1295,36 @@ adminRoute.get('/admin/rekod', async (c) => {
     <div class="row">
       <span>
         <a href="/admin/rekod/${r.giliran_id}"><b>${escapeHtml(r.nama)}</b></a> — #${r.no_giliran} (${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')})
-        ${r.diagnosis ? `<br/><span class="muted">Diagnosis: ${escapeHtml(r.diagnosis)}</span>` : ''}
-        ${r.rawatan ? `<br/><span class="muted">Rawatan: ${escapeHtml(r.rawatan)}</span>` : ''}
+        ${r.diagnosis ? `<br/><span class="muted">${t(lang, 'Diagnosis: ')}${escapeHtml(r.diagnosis)}</span>` : ''}
+        ${r.rawatan ? `<br/><span class="muted">${t(lang, 'Rawatan: ')}${escapeHtml(r.rawatan)}</span>` : ''}
       </span>
     </div>
-  `).join('') || '<p class="muted">Tiada rekod perubatan lagi.</p>';
+  `).join('') || `<p class="muted">${t(lang, 'Tiada rekod perubatan lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>Rekod Perubatan</h2>
-      <p class="muted">Untuk menambah rekod bagi lawatan hari ini, gunakan butang "Rekod Perubatan" di kad "Sedang Dilayan" atau di Senarai Pelanggan.</p>
+      <h2>${t(lang, 'Rekod Perubatan')}</h2>
+      <p class="muted">${t(lang, 'Untuk menambah rekod bagi lawatan hari ini, gunakan butang "Rekod Perubatan" di kad "Sedang Dilayan" atau di Senarai Pelanggan.')}</p>
       <form method="get" action="/admin/rekod" style="margin-bottom:12px;">
-        <input name="q" placeholder="Cari nama pesakit..." value="${escapeHtml(q)}" />
-        <button type="submit">Cari</button>
+        <input name="q" placeholder="${t(lang, 'Cari nama pesakit...')}" value="${escapeHtml(q)}" />
+        <button type="submit">${t(lang, 'Cari')}</button>
       </form>
       ${senarai}
     </div>
   `;
-  return c.html(page({ title: 'Rekod Perubatan', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/rekod/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
   const giliranRows = await db`SELECT id, no_giliran, nama, no_kp, dicipta_pada FROM pesakit_giliran WHERE id = ${id}`;
   if (giliranRows.length === 0) {
-    return c.html(page({ title: 'Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p>Rekod lawatan tidak dijumpai.</p>' }));
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p>${t(lang, 'Rekod lawatan tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const g = giliranRows[0] as any;
   const rekodRows = await db`SELECT diagnosis, rawatan, catatan FROM rekod_perubatan WHERE giliran_id = ${id}`;
@@ -1306,23 +1332,23 @@ adminRoute.get('/admin/rekod/:id', async (c) => {
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
-    <p class="top-link"><a href="/admin">Kembali ke Admin</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali ke Admin')}</a></p>
     <div class="card">
-      <h2>Rekod Perubatan</h2>
-      <p class="muted">Pesakit: <b>${escapeHtml(g.nama)}</b>${g.no_kp ? ' &middot; ' + escapeHtml(g.no_kp) : ''}</p>
-      <p class="muted">Lawatan: #${g.no_giliran} — ${new Date(g.dicipta_pada).toLocaleDateString('ms-MY')}</p>
+      <h2>${t(lang, 'Rekod Perubatan')}</h2>
+      <p class="muted">${t(lang, 'Pesakit: ')}<b>${escapeHtml(g.nama)}</b>${g.no_kp ? ' &middot; ' + escapeHtml(g.no_kp) : ''}</p>
+      <p class="muted">${t(lang, 'Lawatan: #')}${g.no_giliran} — ${new Date(g.dicipta_pada).toLocaleDateString('ms-MY')}</p>
       <form method="post" action="/admin/rekod/${id}">
-        <label>Diagnosis</label>
+        <label>${t(lang, 'Diagnosis')}</label>
         <textarea name="diagnosis" rows="2">${escapeHtml(rekod.diagnosis || '')}</textarea>
-        <label>Rawatan</label>
+        <label>${t(lang, 'Rawatan')}</label>
         <textarea name="rawatan" rows="2">${escapeHtml(rekod.rawatan || '')}</textarea>
-        <label>Catatan (pilihan)</label>
+        <label>${t(lang, 'Catatan (pilihan)')}</label>
         <textarea name="catatan" rows="2">${escapeHtml(rekod.catatan || '')}</textarea>
-        <button type="submit">Simpan Rekod</button>
+        <button type="submit">${t(lang, 'Simpan Rekod')}</button>
       </form>
     </div>
   `;
-  return c.html(page({ title: 'Rekod Perubatan', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Rekod Perubatan'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/rekod/:id', async (c) => {
@@ -1342,30 +1368,31 @@ adminRoute.post('/admin/rekod/:id', async (c) => {
 
 adminRoute.get('/admin/bayaran/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
   const rows = await db`SELECT nama FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const body = `
-    <h1>Rekod Bayaran</h1>
+    <h1>${t(lang, 'Rekod Bayaran')}</h1>
     <div class="card">
       <p><b>${escapeHtml(nama)}</b></p>
       <form method="post" action="/admin/bayaran/${id}">
-        <label>Jumlah (RM)</label>
+        <label>${t(lang, 'Jumlah (RM)')}</label>
         <input name="jumlah_rm" type="number" step="0.01" min="0" required />
-        <label>Kaedah Bayaran</label>
+        <label>${t(lang, 'Kaedah Bayaran')}</label>
         <select name="kaedah">
-          <option value="tunai">Tunai</option>
-          <option value="online banking">Online Banking</option>
-          <option value="kad">Kad</option>
-          <option value="e-wallet">E-Wallet</option>
+          <option value="tunai">${t(lang, 'Tunai')}</option>
+          <option value="online banking">${t(lang, 'Online Banking')}</option>
+          <option value="kad">${t(lang, 'Kad')}</option>
+          <option value="e-wallet">${t(lang, 'E-Wallet')}</option>
         </select>
-        <button type="submit">Jana Resit</button>
+        <button type="submit">${t(lang, 'Jana Resit')}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
   `;
-  return c.html(page({ title: 'Rekod Bayaran', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Rekod Bayaran'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/bayaran/:id', async (c) => {
@@ -1388,6 +1415,7 @@ adminRoute.post('/admin/bayaran/:id', async (c) => {
 // pautan lihat/muat turun PDF resit terus.
 adminRoute.get('/admin/resit/:noResit', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const noResit = c.req.param('noResit');
   const rows = await db`
@@ -1397,31 +1425,34 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
     WHERE b.no_resit = ${noResit}
   `;
   if (rows.length === 0) {
-    return c.html(page({ title: 'Resit Tidak Dijumpai', appName: tetapan.nama_klinik, body: '<p style="text-align:center;">Resit tidak dijumpai.</p><p class="top-link" style="text-align:center;"><a href="/admin">Kembali</a></p>' }));
+    return c.html(page({ title: t(lang, 'Resit Tidak Dijumpai'), appName: tetapan.nama_klinik, body: `<p style="text-align:center;">${t(lang, 'Resit tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
   const r = rows[0] as any;
   const url = new URL(c.req.url);
   const pautanResit = `${url.protocol}//${url.host}/resit/${noResit}`;
-  const mesej = `Salam ${r.nama}, berikut resit pembayaran anda di ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, No. Resit: ${noResit}). Lihat/muat turun resit di: ${pautanResit}`;
+  const mesej = lang === 'en'
+    ? `Hi ${r.nama}, here is your payment receipt at ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, Receipt No.: ${noResit}). View/download the receipt at: ${pautanResit}`
+    : `Salam ${r.nama}, berikut resit pembayaran anda di ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, No. Resit: ${noResit}). Lihat/muat turun resit di: ${pautanResit}`;
   const pautanWa = `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
   const body = `
-    <h1>Resit Berjaya Dijana</h1>
+    <h1>${t(lang, 'Resit Berjaya Dijana')}</h1>
     <div class="card" style="text-align:center;">
       <p><b>${escapeHtml(r.nama)}</b></p>
-      <p class="muted">No. Resit: ${escapeHtml(noResit)}</p>
+      <p class="muted">${t(lang, 'No. Resit: ')}${escapeHtml(noResit)}</p>
       <p style="font-size:1.3rem;font-weight:700;color:var(--brand);">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
       <div class="actions">
-        <a class="btn" href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">📲 Hantar Resit ke WhatsApp Pelanggan</a>
-        <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">Lihat / Muat Turun Resit (PDF)</a>
+        <a class="btn" href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${t(lang, '📲 Hantar Resit ke WhatsApp Pelanggan')}</a>
+        <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">${t(lang, 'Lihat / Muat Turun Resit (PDF)')}</a>
       </div>
     </div>
-    <p class="top-link" style="text-align:center;"><a href="/admin">Kembali ke Dashboard</a></p>
+    <p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali ke Dashboard')}</a></p>
   `;
-  return c.html(page({ title: 'Resit Berjaya Dijana', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/mc/:id', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
   const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
@@ -1450,33 +1481,33 @@ adminRoute.get('/admin/mc/:id', async (c) => {
   const doktorDicadang = senaraiDoktor.find((d: any) => d.syif_mula && d.syif_akhir && dalamSyif(String(d.syif_mula).slice(0, 5), String(d.syif_akhir).slice(0, 5)));
 
   const pilihanDoktor = senaraiDoktor.length
-    ? `<label>Doktor${doktorDicadang ? ' <span class="muted">(dicadangkan ikut waktu semasa)</span>' : ''}</label>
+    ? `<label>${t(lang, 'Doktor')}${doktorDicadang ? ` <span class="muted">${t(lang, '(dicadangkan ikut waktu semasa)')}</span>` : ''}</label>
        <select name="doktor_id">
          ${senaraiDoktor.map((d: any) => `<option value="${d.id}" ${doktorDicadang && (d as any).id === (doktorDicadang as any).id ? 'selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
-         <option value="" ${doktorDicadang ? '' : 'selected'}>${escapeHtml(tetapan.nama_doktor)} (lalai — tetapan klinik)</option>
+         <option value="" ${doktorDicadang ? '' : 'selected'}>${escapeHtml(tetapan.nama_doktor)} ${t(lang, '(lalai — tetapan klinik)')}</option>
        </select>`
     : '';
   const body = `
-    <h1>Jana Sijil Cuti Sakit</h1>
+    <h1>${t(lang, 'Jana Sijil Cuti Sakit')}</h1>
     <div class="card">
       <form method="post" action="/admin/mc/${id}">
-        <label>Nama Pesakit</label>
+        <label>${t(lang, 'Nama Pesakit')}</label>
         <input name="nama_pesakit" value="${escapeHtml(nama)}" required />
-        <label>No. Kad Pengenalan (pilihan)</label>
+        <label>${t(lang, 'No. Kad Pengenalan (pilihan)')}</label>
         <input name="no_kp" value="${escapeHtml(noKpSedia)}" />
-        <label>Tarikh Mula Cuti</label>
+        <label>${t(lang, 'Tarikh Mula Cuti')}</label>
         <input name="tarikh_mula" type="date" value="${hariIni}" required />
-        <label>Bilangan Hari</label>
+        <label>${t(lang, 'Bilangan Hari')}</label>
         <input name="bilangan_hari" type="number" min="1" value="1" required />
         ${pilihanDoktor}
-        <label>Catatan (pilihan)</label>
+        <label>${t(lang, 'Catatan (pilihan)')}</label>
         <textarea name="catatan" rows="2"></textarea>
-        <button type="submit">Jana Sijil (PDF)</button>
+        <button type="submit">${t(lang, 'Jana Sijil (PDF)')}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">Kembali</a> &middot; <a href="/admin/doktor">Urus Senarai Doktor</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a> &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a></p>
   `;
-  return c.html(page({ title: 'Sijil Cuti Sakit', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Sijil Cuti Sakit'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/mc/:id', async (c) => {
@@ -1529,61 +1560,62 @@ adminRoute.post('/admin/mc/:id', async (c) => {
 
 adminRoute.get('/admin/tetapan', async (c) => {
   const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
   const body = `
-    <h1>Tetapan Klinik</h1>
+    <h1>${t(lang, 'Tetapan Klinik')}</h1>
     <div class="card">
       <form method="post" action="/admin/tetapan" enctype="multipart/form-data">
-        <label>Nama Klinik</label>
+        <label>${t(lang, 'Nama Klinik')}</label>
         <input name="nama_klinik" value="${escapeHtml(tetapan.nama_klinik)}" required />
-        <label>Alamat</label>
+        <label>${t(lang, 'Alamat')}</label>
         <textarea name="alamat" rows="2" required>${escapeHtml(tetapan.alamat)}</textarea>
-        <label>No. Telefon</label>
+        <label>${t(lang, 'No. Telefon')}</label>
         <input name="no_telefon" value="${escapeHtml(tetapan.no_telefon)}" />
-        <label>Nama Doktor</label>
+        <label>${t(lang, 'Nama Doktor')}</label>
         <input name="nama_doktor" value="${escapeHtml(tetapan.nama_doktor)}" />
-        <label>No. Pendaftaran Klinik</label>
+        <label>${t(lang, 'No. Pendaftaran Klinik')}</label>
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
-        <label>URL Logo (pilihan)</label>
+        <label>${t(lang, 'URL Logo (pilihan)')}</label>
         <input name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
-        <p class="muted" style="margin-top:0;">QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.</p>
+        <p class="muted" style="margin-top:0;">${t(lang, 'QR Bayaran Bank/DuitNow klinik — ini akan dipaparkan kepada pelanggan di skrin mereka bila lawatan ditandakan "Selesai", supaya mereka boleh scan terus guna aplikasi bank untuk bayar.')}</p>
         ${tetapan.qr_bayaran_url ? `<img src="${escapeHtml(tetapan.qr_bayaran_url)}" alt="QR Bayaran" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
-        <label>${tetapan.qr_bayaran_url ? 'Tukar Gambar QR' : 'Muat Naik Gambar QR'} (pilihan)</label>
+        <label>${tetapan.qr_bayaran_url ? t(lang, 'Tukar Gambar QR') : t(lang, 'Muat Naik Gambar QR')} (${t(lang, 'pilihan')})</label>
         <input name="qr_bayaran" type="file" accept="image/*" />
-        ${tetapan.qr_bayaran_url ? '<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> Padam QR sedia ada</label>' : ''}
+        ${tetapan.qr_bayaran_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> ${t(lang, 'Padam QR sedia ada')}</label>` : ''}
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
-        <p class="muted" style="margin-top:0;">Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).</p>
-        <label>Latitud</label>
+        <p class="muted" style="margin-top:0;">${t(lang, 'Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).')}</p>
+        <label>${t(lang, 'Latitud')}</label>
         <input name="lokasi_lat" id="lokasi_lat" type="text" inputmode="decimal" value="${tetapan.lokasi_lat ?? ''}" placeholder="cth. 3.1390" />
-        <label>Longitud</label>
+        <label>${t(lang, 'Longitud')}</label>
         <input name="lokasi_lng" id="lokasi_lng" type="text" inputmode="decimal" value="${tetapan.lokasi_lng ?? ''}" placeholder="cth. 101.6869" />
-        <button type="button" class="btn btn-secondary" onclick="gunaLokasiSemasa(this)">&#128205; Guna Lokasi GPS Semasa (berdiri di klinik)</button>
-        <label>Radius Dibenarkan (meter)</label>
+        <button type="button" class="btn btn-secondary" onclick="gunaLokasiSemasa(this)">${t(lang, '📍 Guna Lokasi GPS Semasa (berdiri di klinik)')}</button>
+        <label>${t(lang, 'Radius Dibenarkan (meter)')}</label>
         <input name="radius_meter" type="number" min="20" step="10" value="${tetapan.radius_meter}" />
-        <button type="submit">Simpan</button>
+        <button type="submit">${t(lang, 'Simpan')}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">Kembali</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <script>
       function gunaLokasiSemasa(btn) {
-        if (!navigator.geolocation) { alert('Peranti ini tidak menyokong GPS.'); return; }
+        if (!navigator.geolocation) { alert(${JSON.stringify(t(lang, 'Peranti ini tidak menyokong GPS.'))}); return; }
         var teksAsal = btn.textContent;
         btn.disabled = true;
-        btn.textContent = 'Mencari lokasi...';
+        btn.textContent = ${JSON.stringify(t(lang, 'Mencari lokasi...'))};
         navigator.geolocation.getCurrentPosition(function (pos) {
           document.getElementById('lokasi_lat').value = pos.coords.latitude.toFixed(6);
           document.getElementById('lokasi_lng').value = pos.coords.longitude.toFixed(6);
           btn.disabled = false;
           btn.textContent = teksAsal;
         }, function () {
-          alert('Gagal dapatkan lokasi GPS. Sila benarkan akses lokasi di telefon/pelayar anda.');
+          alert(${JSON.stringify(t(lang, 'Gagal dapatkan lokasi GPS. Sila benarkan akses lokasi di telefon/pelayar anda.'))});
           btn.disabled = false;
           btn.textContent = teksAsal;
         }, { enableHighAccuracy: true, timeout: 10000 });
       }
     </script>
   `;
-  return c.html(page({ title: 'Tetapan Klinik', appName: tetapan.nama_klinik, body }));
+  return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/tetapan', async (c) => {
