@@ -162,7 +162,21 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
 // sesetengah pelayar (terutama Safari iPhone) tetap sekat bunyi automatik
 // walaupun macam mana pun, jadi butang kecil "Tiada bunyi? Tekan sini" kekal
 // ada sebagai langkah selamat.
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
+// Label jangkaan tiba — kena sepadan dengan pilihan <option> dalam borang
+// pendaftaran (/giliran) & borang "Dapatkan No Giliran" (/p/:token/ambil),
+// supaya apa yang pesakit pilih tadi boleh dipaparkan balik kat tiket.
+function labelJangkaanTiba(lang: Lang, minit: number | null | undefined): string {
+  if (!minit) return t(lang, 'Sudah berada di klinik / tidak pasti');
+  const label: Record<number, string> = {
+    15: t(lang, '≈15 minit lagi'),
+    30: t(lang, '≈30 minit lagi'),
+    45: t(lang, '≈45 minit lagi'),
+    60: t(lang, '≈1 jam lagi'),
+  };
+  return label[minit] || `≈${minit} ${lang === 'en' ? 'min' : 'minit'}`;
+}
+
+function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
   const lang = opts.lang;
   const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
   const gated = !!opts.gated;
@@ -200,6 +214,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             </div>
           </div>
         </div>
+        ${opts.status === 'menunggu' ? `<p class="muted" style="text-align:center;margin:0 0 10px;">${t(lang, 'Jangkaan sampai klinik: ')}<b>${escapeHtml(labelJangkaanTiba(lang, opts.jangkaanTibaMinit))}</b></p>` : ''}
         <div class="tiket-number-section">
           <p class="tiket-number-label">${t(lang, 'Nombor Giliran Anda')}</p>
           <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
@@ -509,7 +524,7 @@ giliranRoute.post('/giliran', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
@@ -534,7 +549,7 @@ giliranRoute.get('/p/:token', async (c) => {
   }
   const profil = profilRows[0] as any;
   const aktif = await db`
-    SELECT id, no_giliran, status FROM pesakit_giliran
+    SELECT id, no_giliran, status, jangkaan_tiba_minit FROM pesakit_giliran
     WHERE no_telefon = ${profil.no_telefon}
       AND status IN ('menunggu', 'dipanggil')
       AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
@@ -547,7 +562,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
+    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
@@ -616,7 +631,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
 
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -647,7 +662,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const lang = getLang(c);
   const id = c.req.param('id');
   const db = sql(c.env);
-  const rows = await db`SELECT no_giliran, nama, status FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT no_giliran, nama, status, jangkaan_tiba_minit FROM pesakit_giliran WHERE id = ${id}`;
   if (rows.length === 0) {
     return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p>${t(lang, 'Rekod tidak dijumpai.')}</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
@@ -657,7 +672,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
   `;
   return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
