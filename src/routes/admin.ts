@@ -1338,7 +1338,7 @@ adminRoute.get('/admin/rekod', async (c) => {
   const senarai = senaraiRekod.map((r: any) => `
     <div class="row">
       <span>
-        <a href="/admin/rekod/${r.giliran_id}"><b>${escapeHtml(r.nama)}</b></a> — #${r.no_giliran} (${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')})
+        <a href="/admin/rekod/${r.giliran_id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a> — #${r.no_giliran} (${new Date(r.dicipta_pada).toLocaleDateString('ms-MY')})
         ${r.diagnosis ? `<br/><span class="muted">${t(lang, 'Diagnosis: ')}${escapeHtml(r.diagnosis)}</span>` : ''}
         ${r.rawatan ? `<br/><span class="muted">${t(lang, 'Rawatan: ')}${escapeHtml(r.rawatan)}</span>` : ''}
       </span>
