@@ -79,6 +79,22 @@ async function scanIc(sisi, inputId, statusId) {
 </script>`;
 }
 
+// Notis untuk laman pelanggan bila admin tandakan doktor belum sampai —
+// pesakit tetap boleh ambil/lihat no. giliran seperti biasa, cuma
+// dimaklumkan awal supaya faham sebab kemungkinan kelewatan.
+function banerDoktorTiadaHtml(tetapan: { doktor_hadir: boolean; doktor_tiada_sejak: string | null }, lang: Lang): string {
+  if (tetapan.doktor_hadir) return '';
+  const sejak = tetapan.doktor_tiada_sejak
+    ? new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })
+    : '';
+  return `
+    <div class="card" style="background:var(--gold-pale);border:none;text-align:center;">
+      <b style="color:var(--gold);">⚠️ ${t(lang, 'Doktor belum sampai di klinik')}${sejak ? ` (${t(lang, 'sejak ')}${sejak})` : ''}</b>
+      <p class="muted" style="margin:6px 0 0;">${t(lang, 'Mungkin ada sedikit kelewatan sebelum giliran anda dipanggil. Anda tetap boleh ambil/lihat nombor giliran seperti biasa.')}</p>
+    </div>
+  `;
+}
+
 giliranRoute.get('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
@@ -95,6 +111,7 @@ giliranRoute.get('/giliran', async (c) => {
         </div>
       </div>
     </div>
+    ${banerDoktorTiadaHtml(tetapan, lang)}
     <p class="muted" style="text-align:center;">${t(lang, 'Dah pernah daftar? Guna ')}<b>${t(lang, 'pautan peribadi')}</b>${t(lang, ' yang diberi masa daftar dulu — tak payah isi borang ini lagi.')}</p>
     <div class="card">
       <h2>${t(lang, 'Pendaftaran Pantas — Scan IC')}</h2>
@@ -525,6 +542,7 @@ giliranRoute.post('/giliran', async (c) => {
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${banerDoktorTiadaHtml(tetapan, lang)}
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
@@ -597,6 +615,7 @@ giliranRoute.get('/p/:token', async (c) => {
 
   const body = `
     ${kad}
+    ${banerDoktorTiadaHtml(tetapan, lang)}
   `;
   return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -632,6 +651,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${banerDoktorTiadaHtml(tetapan, lang)}
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -673,6 +693,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
 
   const body = `
     ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${banerDoktorTiadaHtml(tetapan, lang)}
   `;
   return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });

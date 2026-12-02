@@ -277,6 +277,17 @@ adminRoute.get('/admin', async (c) => {
       <div class="dash2-pulse">${ikon2.nadi}</div>
     </div>
 
+    <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+      <div>
+        <b>${t(lang, 'Kehadiran Doktor')}</b><br/>
+        <span class="badge ${tetapan.doktor_hadir ? 'badge-dipanggil' : 'badge-menunggu'}">${tetapan.doktor_hadir ? t(lang, 'Doktor Sudah Sampai') : t(lang, 'Doktor Belum Sampai')}</span>
+        ${!tetapan.doktor_hadir && tetapan.doktor_tiada_sejak ? `<span class="muted"> — ${t(lang, 'sejak ')}${new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</span>` : ''}
+      </div>
+      <form method="post" action="/admin/doktor-hadir/${tetapan.doktor_hadir ? 'tiada' : 'hadir'}">
+        <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Tandakan Doktor Sudah Sampai')}</button>
+      </form>
+    </div>
+
     <div class="stat-grid2">
       <div class="stat-card2 stat-card2-brand">
         <p class="stat-card2-label">${ikonStat.pesakit} ${t(lang, 'Pesakit Hari Ini')}</p>
@@ -363,6 +374,22 @@ adminRoute.post('/admin/tunda/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
   await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now() WHERE id = ${id}`;
+  return c.redirect('/admin');
+});
+
+// Togol status kehadiran doktor — bila ditandakan "tiada", notis dipaparkan
+// di laman pelanggan (borang daftar & skrin tiket/status) supaya pesakit
+// dimaklumkan ada kemungkinan kelewatan, walaupun mereka tetap boleh ambil
+// nombor giliran seperti biasa.
+adminRoute.post('/admin/doktor-hadir/tiada', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE tetapan_klinik SET doktor_hadir = false, doktor_tiada_sejak = now() WHERE id = 1`;
+  return c.redirect('/admin');
+});
+
+adminRoute.post('/admin/doktor-hadir/hadir', async (c) => {
+  const db = sql(c.env);
+  await db`UPDATE tetapan_klinik SET doktor_hadir = true, doktor_tiada_sejak = NULL WHERE id = 1`;
   return c.redirect('/admin');
 });
 
