@@ -67,6 +67,10 @@ export function baseStyles(): string {
     .badge-selesai { background:var(--brand-pale); color:var(--brand); }
     @keyframes kelip-merah { 0%, 100% { opacity:1; } 50% { opacity:0.25; } }
     .notis-kelip { animation: kelip-merah 1s infinite; color:var(--danger); font-weight:700; }
+    .countdown { display:flex; gap:8px; justify-content:center; text-align:center; margin:10px 0; }
+    .countdown div { background:var(--brand-dark); color:#fff; border-radius:10px; padding:10px 6px; min-width:58px; }
+    .countdown div b { display:block; font-size:1.4rem; }
+    .countdown div span { font-size:.65rem; opacity:.8; }
 
     /* Papan pemuka gaya kad statistik + sorotan gelap */
     .greeting { font-size:1.3rem; font-weight:800; color:var(--brand-dark); margin:0 0 2px; letter-spacing:-.01em; }
