@@ -1632,6 +1632,18 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="qr_bayaran" type="file" accept="image/*" />
         ${tetapan.qr_bayaran_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> ${t(lang, 'Padam QR sedia ada')}</label>` : ''}
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
+        <p class="muted" style="margin-top:0;">${t(lang, 'Tandatangan doktor — dibenamkan pada Sijil Cuti Sakit (gambar tandatangan pada latar putih/lutsinar, format PNG digalakkan).')}</p>
+        ${tetapan.tandatangan_doktor_url ? `<img src="${escapeHtml(tetapan.tandatangan_doktor_url)}" alt="Tandatangan Doktor" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
+        <label>${tetapan.tandatangan_doktor_url ? t(lang, 'Tukar Gambar Tandatangan') : t(lang, 'Muat Naik Gambar Tandatangan')} (${t(lang, 'pilihan')})</label>
+        <input name="tandatangan_fail" type="file" accept="image/*" />
+        ${tetapan.tandatangan_doktor_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_tandatangan" value="1" style="width:auto;" /> ${t(lang, 'Padam tandatangan sedia ada')}</label>` : ''}
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
+        <p class="muted" style="margin-top:0;">${t(lang, 'Cop klinik — dibenamkan pada Sijil Cuti Sakit, di sebelah tandatangan doktor.')}</p>
+        ${tetapan.cop_klinik_url ? `<img src="${escapeHtml(tetapan.cop_klinik_url)}" alt="Cop Klinik" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
+        <label>${tetapan.cop_klinik_url ? t(lang, 'Tukar Gambar Cop') : t(lang, 'Muat Naik Gambar Cop')} (${t(lang, 'pilihan')})</label>
+        <input name="cop_fail" type="file" accept="image/*" />
+        ${tetapan.cop_klinik_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_cop" value="1" style="width:auto;" /> ${t(lang, 'Padam cop sedia ada')}</label>` : ''}
+        <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Lokasi GPS klinik (untuk semak kehadiran staff — staff kena berada berdekatan klinik untuk tanda Masuk/Keluar).')}</p>
         <label>${t(lang, 'Latitud')}</label>
         <input name="lokasi_lat" id="lokasi_lat" type="text" inputmode="decimal" value="${tetapan.lokasi_lat ?? ''}" placeholder="cth. 3.1390" />
@@ -1713,10 +1725,41 @@ adminRoute.post('/admin/tetapan', async (c) => {
     logo_url = await failKeDataUrl(failLogo);
   }
 
-  if (qrBayaranUrl !== undefined) {
-    await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter}, qr_bayaran_url = ${qrBayaranUrl} WHERE id = 1`;
-  } else {
-    await db`UPDATE tetapan_klinik SET nama_klinik = ${nama_klinik}, alamat = ${alamat}, no_telefon = ${no_telefon}, nama_doktor = ${nama_doktor}, no_pendaftaran_klinik = ${no_pendaftaran_klinik}, logo_url = ${logo_url}, lokasi_lat = ${lokasiLat}, lokasi_lng = ${lokasiLng}, radius_meter = ${radiusMeter} WHERE id = 1`;
+  const padamTandatangan = form.get('padam_tandatangan') === '1';
+  const failTandatangan = form.get('tandatangan_fail') as unknown as File | null;
+  let tandatanganUrl: string | null | undefined; // undefined = tak diubah
+  if (padamTandatangan) {
+    tandatanganUrl = null;
+  } else if (failTandatangan && failTandatangan.size > 0) {
+    tandatanganUrl = await failKeDataUrl(failTandatangan);
   }
+
+  const padamCop = form.get('padam_cop') === '1';
+  const failCop = form.get('cop_fail') as unknown as File | null;
+  let copUrl: string | null | undefined; // undefined = tak diubah
+  if (padamCop) {
+    copUrl = null;
+  } else if (failCop && failCop.size > 0) {
+    copUrl = await failKeDataUrl(failCop);
+  }
+
+  const kemaskini: Record<string, unknown> = {
+    nama_klinik,
+    alamat,
+    no_telefon,
+    nama_doktor,
+    no_pendaftaran_klinik,
+    logo_url,
+    lokasi_lat: lokasiLat,
+    lokasi_lng: lokasiLng,
+    radius_meter: radiusMeter,
+  };
+  if (qrBayaranUrl !== undefined) kemaskini.qr_bayaran_url = qrBayaranUrl;
+  if (tandatanganUrl !== undefined) kemaskini.tandatangan_doktor_url = tandatanganUrl;
+  if (copUrl !== undefined) kemaskini.cop_klinik_url = copUrl;
+
+  const lajur = Object.keys(kemaskini);
+  const set = lajur.map((k, i) => `${k} = $${i + 1}`).join(', ');
+  await db(`UPDATE tetapan_klinik SET ${set} WHERE id = 1`, lajur.map((k) => kemaskini[k]));
   return c.redirect('/admin/tetapan');
 });

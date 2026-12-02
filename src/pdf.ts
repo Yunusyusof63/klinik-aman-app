@@ -128,7 +128,24 @@ export async function buatSijilMcPdf(opts: {
   if (opts.catatan) draw(`Catatan: ${opts.catatan}`);
   y -= 20;
   draw(`Tarikh Dikeluarkan: ${opts.tarikhCetak}`);
-  y -= 30;
+
+  // Ruang untuk cop klinik & tandatangan doktor sebelum garisan tandatangan
+  const tandatangan = await embedLogo(doc, opts.tetapan.tandatangan_doktor_url);
+  const cop = await embedLogo(doc, opts.tetapan.cop_klinik_url);
+  const yGarisan = y - 55;
+
+  if (tandatangan) {
+    const tH = 34;
+    const tW = (tandatangan.width / tandatangan.height) * tH;
+    page.drawImage(tandatangan, { x: 350 + (140 - tW) / 2, y: yGarisan + 6, width: tW, height: tH });
+  }
+  if (cop) {
+    const cH = 65;
+    const cW = (cop.width / cop.height) * cH;
+    page.drawImage(cop, { x: 350 - cW - 15, y: yGarisan - 12, width: cW, height: cH, opacity: 0.88 });
+  }
+
+  y = yGarisan;
   draw('.....................................', { x: 350 });
   draw(opts.namaDoktor || 'Doktor', { x: 350, f: bold });
   draw('Doktor Bertugas', { x: 350, size: 9, color: rgb(0.4, 0.4, 0.4) });
