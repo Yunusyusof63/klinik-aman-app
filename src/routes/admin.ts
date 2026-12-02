@@ -277,14 +277,26 @@ adminRoute.get('/admin', async (c) => {
       <div class="dash2-pulse">${ikon2.nadi}</div>
     </div>
 
-    <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-      <div>
-        <b>${t(lang, 'Kehadiran Doktor')}</b><br/>
-        <span class="badge ${tetapan.doktor_hadir ? 'badge-dipanggil' : 'badge-menunggu'}">${tetapan.doktor_hadir ? t(lang, 'Doktor Sudah Sampai') : t(lang, 'Doktor Belum Sampai')}</span>
-        ${!tetapan.doktor_hadir && tetapan.doktor_tiada_sejak ? `<span class="muted"> — ${t(lang, 'sejak ')}${new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</span>` : ''}
+    <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div>
+          <b>${t(lang, 'Kehadiran Doktor')}</b><br/>
+          <span class="badge ${tetapan.doktor_hadir ? 'badge-dipanggil' : 'badge-menunggu'}">${tetapan.doktor_hadir ? t(lang, 'Doktor Sudah Sampai') : t(lang, 'Doktor Belum Sampai')}</span>
+          ${!tetapan.doktor_hadir && tetapan.doktor_tiada_sejak ? `<span class="muted"> — ${t(lang, 'sejak ')}${new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</span>` : ''}
+          ${!tetapan.doktor_hadir && tetapan.doktor_dijangka_tiba ? `<br/><span class="muted">${t(lang, 'Dijangka tiba: ')}<b>${new Date(tetapan.doktor_dijangka_tiba).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</b></span>` : ''}
+        </div>
+        ${tetapan.doktor_hadir ? '' : `<form method="post" action="/admin/doktor-hadir/hadir"><button type="submit" class="btn-secondary">${t(lang, 'Tandakan Doktor Sudah Sampai')}</button></form>`}
       </div>
-      <form method="post" action="/admin/doktor-hadir/${tetapan.doktor_hadir ? 'tiada' : 'hadir'}">
-        <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Tandakan Doktor Sudah Sampai')}</button>
+      <form method="post" action="/admin/doktor-hadir/tiada" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:${tetapan.doktor_hadir ? '0' : '10px'};">
+        <select name="dijangka_minit" style="flex:1;min-width:140px;">
+          <option value="15">${t(lang, '≈15 minit lagi')}</option>
+          <option value="30">${t(lang, '≈30 minit lagi')}</option>
+          <option value="45">${t(lang, '≈45 minit lagi')}</option>
+          <option value="60" selected>${t(lang, '≈1 jam lagi')}</option>
+          <option value="90">${t(lang, '≈1 jam 30 minit lagi')}</option>
+          <option value="120">${t(lang, '≈2 jam lagi')}</option>
+        </select>
+        <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Kemaskini Jangkaan Tiba')}</button>
       </form>
     </div>
 
@@ -383,13 +395,18 @@ adminRoute.post('/admin/tunda/:id', async (c) => {
 // nombor giliran seperti biasa.
 adminRoute.post('/admin/doktor-hadir/tiada', async (c) => {
   const db = sql(c.env);
-  await db`UPDATE tetapan_klinik SET doktor_hadir = false, doktor_tiada_sejak = now() WHERE id = 1`;
+  const form = await c.req.formData();
+  const minit = parseInt(String(form.get('dijangka_minit') || '60'), 10) || 60;
+  const dijangkaTiba = new Date(Date.now() + minit * 60000);
+  // COALESCE pada doktor_tiada_sejak — kekalkan masa asal bila admin cuma
+  // kemaskini jangkaan (bukan tanda "tiada" kali pertama).
+  await db`UPDATE tetapan_klinik SET doktor_hadir = false, doktor_tiada_sejak = COALESCE(doktor_tiada_sejak, now()), doktor_dijangka_tiba = ${dijangkaTiba.toISOString()} WHERE id = 1`;
   return c.redirect('/admin');
 });
 
 adminRoute.post('/admin/doktor-hadir/hadir', async (c) => {
   const db = sql(c.env);
-  await db`UPDATE tetapan_klinik SET doktor_hadir = true, doktor_tiada_sejak = NULL WHERE id = 1`;
+  await db`UPDATE tetapan_klinik SET doktor_hadir = true, doktor_tiada_sejak = NULL, doktor_dijangka_tiba = NULL WHERE id = 1`;
   return c.redirect('/admin');
 });
 

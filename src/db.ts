@@ -23,10 +23,11 @@ export type TetapanKlinik = {
   qr_bayaran_url: string | null;
   doktor_hadir: boolean;
   doktor_tiada_sejak: string | null;
+  doktor_dijangka_tiba: string | null;
 };
 
 export async function getTetapan(env: Env): Promise<TetapanKlinik> {
   const db = sql(env);
-  const rows = await db`SELECT nama_klinik, alamat, no_telefon, logo_url, nama_doktor, no_pendaftaran_klinik, lokasi_lat, lokasi_lng, radius_meter, qr_bayaran_url, doktor_hadir, doktor_tiada_sejak FROM tetapan_klinik WHERE id = 1`;
+  const rows = await db`SELECT nama_klinik, alamat, no_telefon, logo_url, nama_doktor, no_pendaftaran_klinik, lokasi_lat, lokasi_lng, radius_meter, qr_bayaran_url, doktor_hadir, doktor_tiada_sejak, doktor_dijangka_tiba FROM tetapan_klinik WHERE id = 1`;
   return rows[0] as TetapanKlinik;
 }

@@ -82,15 +82,39 @@ async function scanIc(sisi, inputId, statusId) {
 // Notis untuk laman pelanggan bila admin tandakan doktor belum sampai —
 // pesakit tetap boleh ambil/lihat no. giliran seperti biasa, cuma
 // dimaklumkan awal supaya faham sebab kemungkinan kelewatan.
-function banerDoktorTiadaHtml(tetapan: { doktor_hadir: boolean; doktor_tiada_sejak: string | null }, lang: Lang): string {
+function banerDoktorTiadaHtml(tetapan: { doktor_hadir: boolean; doktor_tiada_sejak: string | null; doktor_dijangka_tiba: string | null }, lang: Lang): string {
   if (tetapan.doktor_hadir) return '';
   const sejak = tetapan.doktor_tiada_sejak
     ? new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })
     : '';
+  const sasaranIso = tetapan.doktor_dijangka_tiba || '';
+  const lblJam = t(lang, ' jam ');
+  const lblMinit = t(lang, ' minit ');
+  const lblSaat = t(lang, ' saat lagi');
+  const lblSebentar = t(lang, 'Doktor dijangka tiba sebentar lagi');
   return `
     <div class="card" style="background:var(--gold-pale);border:none;text-align:center;">
       <b style="color:var(--gold);">⚠️ ${t(lang, 'Doktor belum sampai di klinik')}${sejak ? ` (${t(lang, 'sejak ')}${sejak})` : ''}</b>
       <p class="muted" style="margin:6px 0 0;">${t(lang, 'Mungkin ada sedikit kelewatan sebelum giliran anda dipanggil. Anda tetap boleh ambil/lihat nombor giliran seperti biasa.')}</p>
+      ${sasaranIso ? `
+      <p class="muted" style="margin:10px 0 0;">${t(lang, 'Dijangka tiba dalam lebih kurang:')}</p>
+      <p id="countdown-doktor" style="margin:2px 0 0;font-size:1.4rem;font-weight:800;color:var(--gold);">—</p>
+      <script>
+      (function () {
+        var sasaran = new Date(${JSON.stringify(sasaranIso)}).getTime();
+        var el = document.getElementById('countdown-doktor');
+        function kemaskini() {
+          var baki = sasaran - Date.now();
+          if (baki <= 0) { el.textContent = ${JSON.stringify(lblSebentar)}; return; }
+          var j = Math.floor(baki / 3600000);
+          var m = Math.floor((baki % 3600000) / 60000);
+          var s = Math.floor((baki % 60000) / 1000);
+          el.textContent = (j > 0 ? j + ${JSON.stringify(lblJam)} : '') + m + ${JSON.stringify(lblMinit)} + s + ${JSON.stringify(lblSaat)};
+        }
+        kemaskini();
+        setInterval(kemaskini, 1000);
+      })();
+      </script>` : ''}
     </div>
   `;
 }
