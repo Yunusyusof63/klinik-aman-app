@@ -1251,10 +1251,12 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     let status: string;
     if (!r || !r.masa_masuk) {
       status = isHariIni
-        ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
+        ? (lokasiDitetapkan
+            ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
+            : `<span class="muted">${t(lang, 'Lokasi klinik belum ditetapkan')}</span>`)
         : `<span class="muted">${t(lang, 'Tiada rekod')}</span>`;
     } else if (!r.masa_keluar) {
-      status = `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
+      status = `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni && lokasiDitetapkan ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
     } else {
       status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)} &ndash; ${fmtMasa(r.masa_keluar)}${badgeGps(r.keluar_lat)}</span>`;
     }
@@ -1264,6 +1266,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const mesejRalat: Record<string, string> = {
     tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
     jauh: t(lang, 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.'),
+    lokasi_belum_ditetapkan: t(lang, 'Lokasi klinik belum ditetapkan oleh admin. Tidak boleh tanda kehadiran sehingga lokasi ditetapkan.'),
   };
 
   const body = `
@@ -1272,7 +1275,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     ${ralat && mesejRalat[ralat] ? `<p style="color:var(--danger);">${mesejRalat[ralat]}</p>` : ''}
     <div class="card">
       <h2>${t(lang, 'Kehadiran Staff')}</h2>
-      <p class="muted">${lokasiDitetapkan ? `${t(lang, 'Kehadiran disahkan guna GPS — staff mesti berada dalam ')}${tetapan.radius_meter}${t(lang, 'm dari klinik.')}` : t(lang, 'Lokasi klinik belum ditetapkan — pergi Tetapan Klinik untuk aktifkan semakan GPS. Buat masa ini, lokasi GPS tetap direkod tapi tidak disekat.')}</p>
+      <p class="muted">${lokasiDitetapkan ? `${t(lang, 'Kehadiran disahkan guna GPS — staff mesti berada dalam ')}${tetapan.radius_meter}${t(lang, 'm dari klinik.')}` : `${t(lang, 'Lokasi klinik belum ditetapkan — staff TIDAK BOLEH tanda kehadiran sehingga admin tetapkan lokasi GPS klinik di')} <a href="/admin/tetapan">${t(lang, 'Tetapan Klinik')}</a>.`}</p>
       <form method="get" action="/admin/kehadiran" style="margin-bottom:10px;">
         <label>${t(lang, 'Tarikh')}</label>
         <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
@@ -1312,14 +1315,15 @@ adminRoute.post('/admin/kehadiran/masuk', async (c) => {
   const lng = parseFloat(String(form.get('lng') || ''));
   const balikTarikh = tarikh ? '?tarikh=' + tarikh : '';
 
+  if (tetapan.lokasi_lat === null || tetapan.lokasi_lng === null) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=lokasi_belum_ditetapkan`);
+  }
   if (!namaStaff || isNaN(lat) || isNaN(lng)) {
     return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=tiada_gps`);
   }
-  if (tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null) {
-    const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
-    if (jarak > tetapan.radius_meter) {
-      return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
-    }
+  const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
+  if (jarak > tetapan.radius_meter) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
   }
   await db`
     INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk, masuk_lat, masuk_lng)
@@ -1339,14 +1343,15 @@ adminRoute.post('/admin/kehadiran/keluar', async (c) => {
   const lng = parseFloat(String(form.get('lng') || ''));
   const balikTarikh = tarikh ? '?tarikh=' + tarikh : '';
 
+  if (tetapan.lokasi_lat === null || tetapan.lokasi_lng === null) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=lokasi_belum_ditetapkan`);
+  }
   if (!namaStaff || isNaN(lat) || isNaN(lng)) {
     return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=tiada_gps`);
   }
-  if (tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null) {
-    const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
-    if (jarak > tetapan.radius_meter) {
-      return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
-    }
+  const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
+  if (jarak > tetapan.radius_meter) {
+    return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
   }
   await db`
     UPDATE kehadiran SET masa_keluar = now(), keluar_lat = ${lat}, keluar_lng = ${lng}
