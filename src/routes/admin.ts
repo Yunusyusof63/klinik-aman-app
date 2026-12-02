@@ -4,6 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
 import { buatSijilMcPdf } from '../pdf';
+import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa } from '../i18n';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
@@ -678,11 +679,14 @@ adminRoute.get('/admin/akaun', async (c) => {
     </div>
     <div class="card">
       <h2>${t(lang, 'Tambah Perbelanjaan')}</h2>
-      <form method="post" action="/admin/akaun?bulan=${bulan}">
+      <p class="muted">${t(lang, 'Ambil gambar bil/resit — sistem cuba isi tarikh, kategori, keterangan & jumlah secara automatik. Sila semak & betulkan jika perlu.')}</p>
+      <input id="gambar-bil" type="file" accept="image/*" capture="environment" onchange="scanBilPerbelanjaan()" />
+      <p class="muted" id="status-imbas-bil"></p>
+      <form id="borang-perbelanjaan" method="post" action="/admin/akaun?bulan=${bulan}">
         <label>${t(lang, 'Tarikh')}</label>
-        <input name="tarikh" type="date" value="${tarikhSemasa}" required />
+        <input id="pb-tarikh" name="tarikh" type="date" value="${tarikhSemasa}" required />
         <label>${t(lang, 'Kategori')}</label>
-        <select name="kategori">
+        <select id="pb-kategori" name="kategori">
           <option value="sewa">${t(lang, 'Sewa')}</option>
           <option value="utiliti">${t(lang, 'Utiliti')}</option>
           <option value="gaji">${t(lang, 'Gaji')}</option>
@@ -690,12 +694,37 @@ adminRoute.get('/admin/akaun', async (c) => {
           <option value="lain-lain" selected>${t(lang, 'Lain-lain')}</option>
         </select>
         <label>${t(lang, 'Keterangan')}</label>
-        <input name="keterangan" required />
+        <input id="pb-keterangan" name="keterangan" required />
         <label>${t(lang, 'Jumlah (RM)')}</label>
-        <input name="jumlah_rm" type="number" step="0.01" min="0" required />
+        <input id="pb-jumlah" name="jumlah_rm" type="number" step="0.01" min="0" required />
         <button type="submit">${t(lang, 'Tambah Perbelanjaan')}</button>
       </form>
     </div>
+    <script>
+      async function scanBilPerbelanjaan() {
+        var input = document.getElementById('gambar-bil');
+        var status = document.getElementById('status-imbas-bil');
+        var file = input.files[0];
+        if (!file) return;
+        status.textContent = ${JSON.stringify(t(lang, 'Sedang mengimbas bil...'))};
+        try {
+          var fd = new FormData();
+          fd.append('gambar', file);
+          var res = await fetch('/admin/akaun/ocr', { method: 'POST', body: fd });
+          var data = await res.json();
+          var isi = false;
+          if (data.tarikh) { document.getElementById('pb-tarikh').value = data.tarikh; isi = true; }
+          if (data.kategori) { document.getElementById('pb-kategori').value = data.kategori; isi = true; }
+          if (data.keterangan) { document.getElementById('pb-keterangan').value = data.keterangan; isi = true; }
+          if (data.jumlah_rm != null) { document.getElementById('pb-jumlah').value = data.jumlah_rm; isi = true; }
+          status.textContent = isi
+            ? '✅ ' + ${JSON.stringify(t(lang, 'Borang diisi automatik. Sila semak & betulkan jika perlu.'))}
+            : '⚠️ ' + ${JSON.stringify(t(lang, 'Tiada maklumat dikesan pada bil ini. Sila isi secara manual. ['))} + (data._debug || data.error || 'tiada respons') + ']';
+        } catch (e) {
+          status.textContent = ${JSON.stringify(t(lang, 'Imbasan gagal. Sila isi secara manual.'))};
+        }
+      }
+    </script>
     <div class="card">
       <h2>${t(lang, 'Pendapatan Bulan Ini')}</h2>
       ${senaraiPendapatan}
@@ -706,6 +735,19 @@ adminRoute.get('/admin/akaun', async (c) => {
     </div>
   `;
   return c.html(page({ title: t(lang, 'Akaun Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/akaun/ocr', async (c) => {
+  const form = await c.req.formData();
+  const fail = form.get('gambar') as unknown as File | null;
+  if (!fail || fail.size === 0) return c.json({ error: 'Tiada gambar' }, 400);
+  try {
+    const buf = await fail.arrayBuffer();
+    const data = await ocrPerbelanjaan(c.env, buf, fail.type || 'image/jpeg');
+    return c.json(data);
+  } catch (e: any) {
+    return c.json({ tarikh: '', kategori: 'lain-lain', keterangan: '', jumlah_rm: null, error: String(e?.message || e) }, 500);
+  }
 });
 
 adminRoute.post('/admin/akaun', async (c) => {

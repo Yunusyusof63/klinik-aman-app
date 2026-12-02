@@ -173,3 +173,70 @@ Jika resit tidak jelas atau tiada barang dapat dikesan, pulangkan {"items": [], 
   }
   return out;
 }
+
+export type PerbelanjaanData = { tarikh: string; kategori: string; keterangan: string; jumlah_rm: number | null; _debug?: string };
+
+const KATEGORI_SAH = ['sewa', 'utiliti', 'gaji', 'ubat_bekalan', 'lain-lain'];
+
+/**
+ * Imbas bil/resit perbelanjaan klinik (cth. bil elektrik, sewa, invois am) dan
+ * keluarkan tarikh, kategori, keterangan ringkas & jumlah RM, supaya admin tak
+ * perlu taip manual — tinggal semak & tekan "Tambah Perbelanjaan".
+ */
+export async function ocrPerbelanjaan(env: Env, imageBuf: ArrayBuffer, mimeType: string): Promise<PerbelanjaanData> {
+  const base64 = arrayBufferToBase64(imageBuf);
+  const imageDataUrl = `data:${mimeType};base64,${base64}`;
+
+  const instruksi = `Ini ialah gambar bil atau resit perbelanjaan sebuah klinik (cth. bil elektrik/air/internet, resit sewa, invois pembelian am). Baca maklumat pada bil/resit ini.
+
+Kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
+{"tarikh": "<tarikh bil/resit dalam format YYYY-MM-DD, atau rentetan kosong jika tidak kelihatan>", "kategori": "<salah satu SAHAJA daripada: sewa, utiliti, gaji, ubat_bekalan, lain-lain — pilih yang paling sesuai berdasarkan jenis bil ini>", "keterangan": "<keterangan ringkas, cth. nama syarikat/pembekal atau jenis bil, cth. 'Bil Elektrik TNB' atau 'Sewa Premis'>", "jumlah_rm": <jumlah keseluruhan perlu dibayar dalam RM, nombor sahaja tanpa simbol RM, atau null jika tidak kelihatan>}
+
+Jika bil tidak jelas, pulangkan {"tarikh": "", "kategori": "lain-lain", "keterangan": "", "jumlah_rm": null}.`;
+
+  const messages = [
+    { role: 'system', content: 'Anda adalah pembantu OCR yang membaca bil/resit perbelanjaan klinik dan mengembalikan output JSON yang tepat sahaja, tanpa penjelasan tambahan.' },
+    { role: 'user', content: instruksi },
+  ];
+
+  const result: any = await env.AI.run('@cf/meta/llama-3.2-11b-vision-instruct', {
+    messages,
+    image: imageDataUrl,
+    max_tokens: 512,
+  });
+
+  const rawResponse: unknown = result?.response;
+  let parsed: any = null;
+  if (typeof rawResponse === 'string') {
+    parsed = extractJson(rawResponse);
+  } else if (rawResponse && typeof rawResponse === 'object') {
+    parsed = rawResponse;
+  }
+
+  const out: PerbelanjaanData = { tarikh: '', kategori: 'lain-lain', keterangan: '', jumlah_rm: null };
+  if (parsed) {
+    if (typeof parsed.tarikh === 'string' && /^\d{4}-\d{2}-\d{2}$/.test(parsed.tarikh.trim())) {
+      out.tarikh = parsed.tarikh.trim();
+    }
+    if (typeof parsed.kategori === 'string' && KATEGORI_SAH.includes(parsed.kategori.trim())) {
+      out.kategori = parsed.kategori.trim();
+    }
+    if (typeof parsed.keterangan === 'string') out.keterangan = parsed.keterangan.trim();
+    if (Number.isFinite(Number(parsed.jumlah_rm))) out.jumlah_rm = Number(parsed.jumlah_rm);
+  }
+
+  if (!out.tarikh && !out.keterangan && out.jumlah_rm == null) {
+    let debugSource: string;
+    if (typeof rawResponse === 'string') {
+      debugSource = rawResponse;
+    } else {
+      try {
+        debugSource = JSON.stringify(result);
+      } catch {
+        debugSource = String(result);
+      }
+    }
+    out._debug = debugSource.slice(0, 500);
+  }
+  return out;
+}
