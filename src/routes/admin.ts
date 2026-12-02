@@ -1481,6 +1481,23 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   return c.html(page({ title: t(lang, 'Rekod Bayaran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
+// No. resit bersiri "KA001", "KA002", ... (dulu guna RST+timestamp; resit
+// lama kekal macam sedia ada, sambung bersiri selepas no. KA terbesar sedia ada).
+async function janaNoResitSeterusnya(db: ReturnType<typeof sql>): Promise<string> {
+  const rows = await db`
+    SELECT no_resit FROM bayaran
+    WHERE no_resit ~ '^KA[0-9]+$'
+    ORDER BY (substring(no_resit from 3))::int DESC
+    LIMIT 1
+  `;
+  let seterusnya = 1;
+  if (rows[0]) {
+    const match = String((rows[0] as any).no_resit).match(/^KA(\d+)$/);
+    if (match) seterusnya = parseInt(match[1], 10) + 1;
+  }
+  return 'KA' + String(seterusnya).padStart(3, '0');
+}
+
 adminRoute.post('/admin/bayaran/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
@@ -1489,7 +1506,7 @@ adminRoute.post('/admin/bayaran/:id', async (c) => {
   const kaedah = String(form.get('kaedah') || 'tunai');
   const rows = await db`SELECT nama, no_telefon FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
-  const noResit = 'RST' + Date.now();
+  const noResit = await janaNoResitSeterusnya(db);
   await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
   // Lepas rekod bayaran, bawa admin ke skrin pengesahan (bukan terus buka
   // PDF) supaya admin boleh terus tekan butang "Hantar ke WhatsApp".
