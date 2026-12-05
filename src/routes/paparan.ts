@@ -48,6 +48,18 @@ paparanRoute.get('/paparan', async (c) => {
       var lastAnnounced = ${nomborAwal === null ? 'null' : nomborAwal};
       var audioCtx = null;
 
+      // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
+      // scan MyKad) — kebanyakan enjin suara anggap perkataan huruf besar
+      // semua sebagai singkatan, lalu eja huruf-demi-huruf ("Y, U, N...")
+      // bukan sebut terus sebagai nama. Tukar jadi Huruf Besar Permulaan
+      // sahaja (Yunus) khas untuk sebutan suara ini (paparan skrin tak
+      // disentuh).
+      function namaUntukSuara(n) {
+        return (n || '').toLowerCase().replace(/(^|[\s'-])([a-z])/g, function (m, sep, huruf) {
+          return sep + huruf.toUpperCase();
+        });
+      }
+
       // Pilih suara TTS yang betul-betul dipasang di peranti ini (bukan
       // biar pelayar guna suara lalai Inggeris bila tiada suara Melayu
       // dipasang rasmi) — cuba Melayu dulu, kalau tiada cuba Bahasa
@@ -98,7 +110,7 @@ paparanRoute.get('/paparan', async (c) => {
       function sebutNombor(no, nama) {
         if (!('speechSynthesis' in window)) return;
         try {
-          var teks = (nama ? nama + ', ' : '') + ${lang === 'en' ? "'number ' + no + ', please enter the treatment room.'" : "'nombor ' + no + ', sila masuk bilik rawatan.'"};
+          var teks = (nama ? namaUntukSuara(nama) + ', ' : '') + ${lang === 'en' ? "'number ' + no + ', please enter the treatment room.'" : "'nombor ' + no + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});
