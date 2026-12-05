@@ -48,6 +48,30 @@ paparanRoute.get('/paparan', async (c) => {
       var lastAnnounced = ${nomborAwal === null ? 'null' : nomborAwal};
       var audioCtx = null;
 
+      // Pilih suara TTS yang betul-betul dipasang di peranti ini (bukan
+      // biar pelayar guna suara lalai Inggeris bila tiada suara Melayu
+      // dipasang rasmi) — cuba Melayu dulu, kalau tiada cuba Bahasa
+      // Indonesia (sebutan jauh lebih dekat berbanding suara Inggeris).
+      var suaraSenarai = [];
+      function kemaskiniSenaraiSuara() {
+        try { suaraSenarai = window.speechSynthesis.getVoices() || []; } catch (e) {}
+      }
+      if ('speechSynthesis' in window) {
+        kemaskiniSenaraiSuara();
+        window.speechSynthesis.onvoiceschanged = kemaskiniSenaraiSuara;
+      }
+      function cariSuaraTerbaik(langKod) {
+        if (!suaraSenarai.length) kemaskiniSenaraiSuara();
+        var carian = langKod === 'en' ? ['en-us', 'en-gb', 'en'] : ['ms-my', 'ms', 'id-id', 'id'];
+        for (var i = 0; i < carian.length; i++) {
+          for (var j = 0; j < suaraSenarai.length; j++) {
+            var v = suaraSenarai[j];
+            if (v.lang && v.lang.toLowerCase().indexOf(carian[i]) === 0) return v;
+          }
+        }
+        return null;
+      }
+
       function bunyikanLoceng() {
         try {
           if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
@@ -77,6 +101,8 @@ paparanRoute.get('/paparan', async (c) => {
           var teks = (nama ? nama + ', ' : '') + ${lang === 'en' ? "'number ' + no + ', please enter the treatment room.'" : "'nombor ' + no + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
+          var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});
+          if (suaraPilih) ucap.voice = suaraPilih;
           ucap.rate = 0.9;
           window.speechSynthesis.cancel();
           window.speechSynthesis.speak(ucap);
@@ -104,6 +130,7 @@ paparanRoute.get('/paparan', async (c) => {
           var ujian = new SpeechSynthesisUtterance(' ');
           ujian.volume = 0;
           window.speechSynthesis.speak(ujian);
+          kemaskiniSenaraiSuara();
         } catch (e) {}
         overlay.style.display = 'none';
         kemaskini();
