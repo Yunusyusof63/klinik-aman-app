@@ -43,6 +43,17 @@ async function scanIc(sisi, inputId, statusId) {
   const status = document.getElementById(statusId);
   const file = input.files[0];
   if (!file) return;
+  // PENTING: simpan rujukan fail SEBELUM apa-apa await, dan kosongkan
+  // input.value serta-merta — sesetengah WebView Android pernah dikesan
+  // simpan/guna semula gambar LAMA kalau input tak direset, menyebabkan
+  // scan seterusnya guna gambar sebelum ini (cth. gambar ujian) bukan
+  // gambar baru yang disnap.
+  input.value = '';
+  // Papar thumbnail gambar yang BENAR-BENAR dihantar — supaya staf/pesakit
+  // boleh sahkan sendiri ini memang gambar MyKad yang baru disnap.
+  var previewId = statusId.replace('status_', 'preview_');
+  var previewEl = document.getElementById(previewId);
+  if (previewEl) previewEl.src = URL.createObjectURL(file);
   status.textContent = ${JSON.stringify(t(lang, 'Sedang mengimbas IC...'))};
   try {
     const fd = new FormData();
@@ -142,6 +153,7 @@ giliranRoute.get('/giliran', async (c) => {
       <label>${t(lang, 'Gambar MyKad (Depan — nama, no. K/P & alamat)')}</label>
       <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" />
       <p id="status_depan" style="color:var(--danger);font-weight:600;"></p>
+      <img id="preview_depan" alt="${t(lang, 'Gambar MyKad yang dihantar')}" style="display:none;max-width:160px;border-radius:8px;margin-top:6px;" onload="this.style.display='block'" />
     </div>
     <div class="card">
       <h2>${t(lang, 'Ambil Nombor Giliran')}</h2>
