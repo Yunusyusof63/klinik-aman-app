@@ -151,7 +151,8 @@ giliranRoute.get('/giliran', async (c) => {
       <h2>${t(lang, 'Pendaftaran Pantas — Scan IC')}</h2>
       <p class="muted">${t(lang, 'Snap gambar MyKad (depan) untuk auto isi nama, no. K/P & alamat. Boleh skip dan isi manual.')}</p>
       <label>${t(lang, 'Gambar MyKad (Depan — nama, no. K/P & alamat)')}</label>
-      <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" />
+      <label for="ic_depan" class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px;">📷 ${t(lang, 'Snap Gambar MyKad')}</label>
+      <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;" />
       <p id="status_depan" style="color:var(--danger);font-weight:600;"></p>
       <img id="preview_depan" alt="${t(lang, 'Gambar MyKad yang dihantar')}" style="display:none;max-width:160px;border-radius:8px;margin-top:6px;" onload="this.style.display='block'" />
     </div>
