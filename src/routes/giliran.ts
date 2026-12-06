@@ -502,16 +502,18 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       }
       function setAudioSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
       // Mesti dipanggil dalam gerak isyarat pengguna (sentuhan/ketukan).
+      var loncengSedangBuka = false;
       function bukaKunciLoceng() {
         setAudioSession();
-        if (loncengBuka || !sediaLoceng()) return;
+        if (loncengBuka || loncengSedangBuka || !sediaLoceng()) return;
+        loncengSedangBuka = true;
         try {
           elLoceng.src = urlSenyap;
           var p = elLoceng.play();
           if (p && p.then) {
-            p.then(function () { loncengBuka = true; diag('kunci_loceng', 'ok'); }).catch(function (er) { diag('kunci_loceng', 'ralat ' + (er && er.name)); });
-          } else { loncengBuka = true; }
-        } catch (e) { diag('kunci_loceng', 'ralat ' + (e && e.name)); }
+            p.then(function () { loncengSedangBuka = false; loncengBuka = true; diag('kunci_loceng', 'ok'); }).catch(function (er) { loncengSedangBuka = false; diag('kunci_loceng', 'ralat ' + (er && er.name)); });
+          } else { loncengSedangBuka = false; loncengBuka = true; }
+        } catch (e) { loncengSedangBuka = false; diag('kunci_loceng', 'ralat ' + (e && e.name)); }
       }
 
       // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
@@ -710,11 +712,17 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         } catch (e) {}
       }
       // Sebarang sentuhan pertama pada halaman pun cukup untuk membuka kunci bunyi.
+      // Ulang pada sentuhan seterusnya sehingga berjaya (sentuhan yang cuma
+      // menatal skrin tak dikira sebagai gerak isyarat oleh iOS), maks. 30 kali.
       (function () {
+        var cubaan = 0;
         function sekali() {
+          cubaan++;
           bukaKunciBunyi();
-          document.removeEventListener('touchend', sekali, true);
-          document.removeEventListener('click', sekali, true);
+          if ((loncengBuka && audioCtx && audioCtx.state === 'running') || cubaan >= 30) {
+            document.removeEventListener('touchend', sekali, true);
+            document.removeEventListener('click', sekali, true);
+          }
         }
         document.addEventListener('touchend', sekali, true);
         document.addEventListener('click', sekali, true);
@@ -732,14 +740,23 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         paparPanggilan();
         umumkanBunyiDipanggil();
       }
+      // Hanya SATU rantaian pengumuman aktif pada satu masa: bila pesakit ketuk
+      // "Tekan untuk dengar" semasa pengumuman automatik masih berjalan,
+      // rantaian lama dihentikan (jika tidak, suara saling memotong — rekod
+      // diagnostik menunjukkan ralat 'canceled' berulang).
+      var siriUmum = 0;
       function umumkanBunyiDipanggil() {
+        var siri = ++siriUmum;
         umumTertunda = !!document.hidden;
         bunyikanLoceng();
         setTimeout(function () {
+          if (siri !== siriUmum) return;
           sebutGiliranSaya(function () {
+            if (siri !== siriUmum) return;
             setTimeout(function () {
+              if (siri !== siriUmum) return;
               bunyikanLoceng();
-              setTimeout(sebutGiliranSaya, 500);
+              setTimeout(function () { if (siri === siriUmum) sebutGiliranSaya(); }, 500);
             }, 2000);
           });
         }, 500);
@@ -857,7 +874,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       function aktifkanBunyi(papar) {
         if (papar) bukaKunciLoceng();
         try {
-          audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
           if (audioCtx.state === 'suspended') audioCtx.resume();
         } catch (e) {}
         diag(papar ? 'sahkan' : 'auto_aktif', 'ctx=' + (audioCtx ? audioCtx.state : 'tiada'));
