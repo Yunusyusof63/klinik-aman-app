@@ -472,6 +472,9 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       }
       diag('muat', 'standalone=' + (window.navigator.standalone ? 'ya' : 'tidak') + ' audioSession=' + (navigator.audioSession ? navigator.audioSession.type : 'tiada') + ' suara=' + ('speechSynthesis' in window) + ' wake=' + ('wakeLock' in navigator) + ' push=' + ('PushManager' in window) + ' notif=' + (window.Notification ? Notification.permission : 'tiada'));
 
+      // Muat turun fail pengumuman awal-awal (lihat sediaPengumuman di bawah).
+      setTimeout(function () { try { sediaPengumuman(); } catch (e) {} }, 0);
+
       // Loceng melalui elemen <audio> (bukan Web Audio): pada iPhone, Web Audio
       // disenyapkan oleh suis senyap di tepi telefon, tetapi elemen <audio>
       // tetap berbunyi. Fail WAV dijana terus di sini (tiada fail luar).
@@ -514,6 +517,59 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             p.then(function () { loncengSedangBuka = false; loncengBuka = true; diag('kunci_loceng', 'ok'); }).catch(function (er) { loncengSedangBuka = false; diag('kunci_loceng', 'ralat ' + (er && er.name)); });
           } else { loncengSedangBuka = false; loncengBuka = true; }
         } catch (e) { loncengSedangBuka = false; diag('kunci_loceng', 'ralat ' + (e && e.name)); }
+      }
+
+      // Suara pengumuman sebagai FAIL AUDIO (bukan speechSynthesis): pada iPhone,
+      // speechSynthesis disenyapkan oleh suis senyap (rekod diagnostik: 'suara_mula'
+      // dicatat tetapi tiada bunyi), manakala elemen <audio> tetap berbunyi —
+      // loceng terbukti didengar. Fail WAV (loceng + "nombor X, sila masuk bilik
+      // rawatan", diulang sekali) dibina oleh pelayan dan dimuat turun awal-awal
+      // supaya sedia bila giliran dipanggil. Jika gagal, guna suara telefon seperti dulu.
+      var urlPengumuman = null, pengumumanDimuat = false, cubaMuat = 0, pengumumanPasang = false;
+      function sediaPengumuman() {
+        if (urlPengumuman || pengumumanDimuat || cubaMuat >= 4 || lastStatus === 'selesai') return;
+        if (!window.fetch || !window.URL || !URL.createObjectURL) return;
+        pengumumanDimuat = true; cubaMuat++;
+        fetch('/giliran/suara/' + ${JSON.stringify(lang === 'en' ? 'en' : 'bm')} + '/' + encodeURIComponent(noSendiri))
+          .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.blob(); })
+          .then(function (b) {
+            urlPengumuman = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+            diag('suara_fail', 'sedia ' + b.size);
+          })
+          .catch(function (er) {
+            pengumumanDimuat = false;
+            diag('suara_fail', 'ralat ' + (er && er.message));
+            setTimeout(sediaPengumuman, 4000 * cubaMuat);
+          });
+      }
+      // Dipanggil bila giliran dipanggil. Pulangkan true jika fail audio sedang
+      // dimainkan; bilaGagal dipanggil jika pelayar menolak main (cth. belum
+      // disentuh) supaya suara telefon digunakan sebagai gantian.
+      function mainkanPengumuman(siri, bilaGagal) {
+        if (!urlPengumuman) { sediaPengumuman(); return false; }
+        try {
+          if (!sediaLoceng()) return false;
+          setAudioSession();
+          if (!pengumumanPasang) {
+            pengumumanPasang = true;
+            elLoceng.addEventListener('ended', function () { if (elLoceng.src === urlPengumuman) diag('pengumuman', 'tamat'); });
+          }
+          elLoceng.src = urlPengumuman;
+          try { elLoceng.currentTime = 0; } catch (e) {}
+          var p = elLoceng.play();
+          if (p && p.then) {
+            p.then(function () { loncengBuka = true; diag('pengumuman', 'ok audio'); }).catch(function (er) {
+              diag('pengumuman', 'ralat ' + (er && er.name) + ' -> suara telefon');
+              if (siri === siriUmum) bilaGagal();
+            });
+          } else {
+            diag('pengumuman', 'ok audio (tanpa janji)');
+          }
+          return true;
+        } catch (e) {
+          diag('pengumuman', 'pengecualian ' + (e && e.name));
+          return false;
+        }
       }
 
       // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
@@ -748,6 +804,12 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       function umumkanBunyiDipanggil() {
         var siri = ++siriUmum;
         umumTertunda = !!document.hidden;
+        if (mainkanPengumuman(siri, function () { umumSuaraTelefon(siri); })) return;
+        umumSuaraTelefon(siri);
+      }
+      // Gantian: loceng + suara speechSynthesis telefon (boleh disenyapkan oleh
+      // suis senyap iPhone).
+      function umumSuaraTelefon(siri) {
         bunyikanLoceng();
         setTimeout(function () {
           if (siri !== siriUmum) return;

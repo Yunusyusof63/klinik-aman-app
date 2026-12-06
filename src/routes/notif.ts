@@ -3,6 +3,7 @@ import type { Env } from '../db';
 import { sql } from '../db';
 import { getLang } from '../i18n';
 import { dapatkanVapid, dapatkanTokenNotif, hantarTelegram } from '../notif';
+import { binaPengumuman } from '../suara';
 
 export const notifRoute = new Hono<{ Bindings: Env }>();
 
@@ -140,6 +141,17 @@ notifRoute.post('/telegram/webhook', async (c) => {
 // pesakit (bunyi dibuka kunci? loceng/suara berjaya atau ralat apa?) supaya
 // punca "senyap" boleh dilihat terus tanpa meneka. Tiada data peribadi
 // (hanya jenis acara + User-Agent); had 80 baris untuk setiap tiket.
+// Fail audio pengumuman giliran (loceng + suara) — dimainkan melalui elemen
+// <audio> di telefon pesakit kerana speechSynthesis disenyapkan oleh suis senyap
+// iPhone. Kandungan hanya bergantung pada bahasa + nombor, jadi boleh di-cache.
+notifRoute.get('/giliran/suara/:bahasa/:no', (c) => {
+  const bahasa = c.req.param('bahasa') === 'en' ? 'en' : 'ms';
+  const no = Number(c.req.param('no'));
+  const wav = binaPengumuman(bahasa, no);
+  if (!wav) return c.text('Nombor tidak sah', 404);
+  return new Response(wav, { headers: { 'Content-Type': 'audio/wav', 'Content-Length': String(wav.length), 'Cache-Control': 'public, max-age=86400' } });
+});
+
 notifRoute.post('/giliran/status/:id/diag', async (c) => {
   const id = parseInt(c.req.param('id'), 10);
   if (isNaN(id)) return c.json({ ok: false }, 400);
