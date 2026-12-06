@@ -402,11 +402,13 @@ adminRoute.get('/admin', async (c) => {
     </div>
 
     <script>
-    // Satu tekanan Panggil = panggil pesakit + sebut nama (suara) + buka WhatsApp.
-    // Suara dahulu, WhatsApp selepas suara habis: bila WhatsApp ke depan, Chrome
-    // pergi ke latar dan suara halaman disenyapkan. window.open mesti dalam
-    // ~5 saat dari tekanan (gerak isyarat pengguna) supaya tak disekat, jadi
-    // ada jaring keselamatan 3 saat.
+    // Satu tekanan Panggil, BERGILIR: (1) sebut nama (jika suara dihidupkan),
+    // (2) buka WhatsApp, (3) SELEPAS WhatsApp selesai (staff kembali ke halaman
+    // ini) barulah panggilan sebenar dihantar — status Dipanggil, iaitu loceng +
+    // suara pada tiket pesakit dan notifikasi. Sebelum ini semuanya berjalan
+    // serentak. Suara dahulu kerana bila WhatsApp ke depan, pelayar pergi ke latar
+    // dan suara halaman disenyapkan. window.open mesti dalam ~5 saat dari tekanan
+    // (gerak isyarat pengguna) supaya tak disekat, jadi ada jaring keselamatan 3 saat.
     (function () {
       var kotak = document.getElementById('suaraPanggil');
       function suaraHidup() { try { return localStorage.getItem('suaraPanggilV2') === '1'; } catch (e) { return false; } }
@@ -422,16 +424,28 @@ adminRoute.get('/admin', async (c) => {
         } catch (e) {}
         return null;
       }
-      // Kembali dari WhatsApp (telefon): muat semula dashboard supaya status terkini.
-      function segarBilaBalik() {
-        try { if (sessionStorage.getItem('waBuka') === '1') { sessionStorage.removeItem('waBuka'); location.replace('/admin'); } } catch (e) {}
+      // Panggilan yang menunggu WhatsApp selesai (disimpan dalam sessionStorage
+      // supaya selamat walaupun pelayar membuang/memuat semula tab semasa WhatsApp).
+      var KUNCI = 'panggilTertunda';
+      function bacaTertunda() { try { var s = sessionStorage.getItem(KUNCI); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
+      function simpanTertunda(o) { try { sessionStorage.setItem(KUNCI, JSON.stringify(o)); } catch (e) {} }
+      var sedangSiap = false;
+      function siapkanPanggilan(ke) {
+        var p = bacaTertunda();
+        if (!p || sedangSiap) return;
+        try { sessionStorage.removeItem(KUNCI); } catch (e) {}
+        if (Date.now() - p.t > 30 * 60 * 1000) return;
+        sedangSiap = true;
+        var habis = function () { location.replace(typeof ke === 'string' ? ke : '/admin'); };
+        fetch(p.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(habis, habis);
       }
-      try {
-        var jenisNav = (performance.getEntriesByType('navigation')[0] || {}).type;
-        if (jenisNav === 'back_forward') segarBilaBalik(); else sessionStorage.removeItem('waBuka');
-      } catch (e) {}
-      document.addEventListener('visibilitychange', function () { if (!document.hidden) segarBilaBalik(); });
-      window.addEventListener('pageshow', function (e) { if (e.persisted) segarBilaBalik(); });
+      function tandaTersembunyi() { var p = bacaTertunda(); if (p && !p.sembunyi) { p.sembunyi = true; simpanTertunda(p); } }
+      // WhatsApp dianggap selesai bila halaman ini kelihatan semula SELEPAS pernah tersembunyi.
+      function bilaBalik() { var p = bacaTertunda(); if (p && p.sembunyi) siapkanPanggilan(); }
+      document.addEventListener('visibilitychange', function () { if (document.hidden) tandaTersembunyi(); else bilaBalik(); });
+      window.addEventListener('pagehide', tandaTersembunyi);
+      window.addEventListener('pageshow', bilaBalik);
+      bilaBalik();
       document.addEventListener('submit', function (e) {
         var f = e.target;
         if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
@@ -441,26 +455,31 @@ adminRoute.get('/admin', async (c) => {
         var btn = f.querySelector('button'); if (btn) btn.disabled = true;
         var id = f.getAttribute('data-id'), wa = f.getAttribute('data-wa');
         var teks = f.getAttribute('data-suara') || '', kod = f.getAttribute('data-lang') || 'ms-MY';
-        var w = null, fetchSiap = false, waSiap = false, sudahBuka = false;
+        var sudahBuka = false;
         // Telefon: window.open selepas suara kerap DISEKAT pelayar (gerak isyarat
         // ~5 saat sudah hampir tamat). Navigasi tab yang sama tak disekat dan
         // Android terus buka aplikasi WhatsApp. Komputer: tab baharu seperti biasa.
         var telefon = (navigator.maxTouchPoints > 0) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-        function muatSemula() { if (fetchSiap && waSiap) location.replace(w ? '/admin' : '/admin?wa=' + encodeURIComponent(id)); }
+        // Panggilan sebenar ditangguh sehingga WhatsApp selesai.
+        simpanTertunda({ id: id, action: f.action, t: Date.now(), sembunyi: false });
         function bukaWa() {
           if (sudahBuka) return; sudahBuka = true;
           if (telefon) {
-            try { sessionStorage.setItem('waBuka', '1'); } catch (err) {}
             location.href = wa;
-            return;
+          } else {
+            var w = null;
+            try { w = window.open(wa, '_blank'); } catch (err) {}
+            // Popup disekat: tiada WhatsApp untuk ditunggu — panggil terus dan papar
+            // bar WhatsApp sandaran (?wa=) supaya staff boleh tekan sendiri.
+            if (!w) { siapkanPanggilan('/admin?wa=' + encodeURIComponent(id)); return; }
           }
-          try { w = window.open(wa, '_blank'); } catch (err) {}
-          waSiap = true; muatSemula();
+          // Jaring keselamatan: jika halaman ini tak pernah tersembunyi dalam 20 saat
+          // (WhatsApp dibuka di latar / disekat), teruskan panggilan; dan paling lama
+          // 2 minit supaya pesakit tak tertinggal tak dipanggil.
+          setTimeout(function () { var p = bacaTertunda(); if (p && !p.sembunyi) siapkanPanggilan(); }, 20000);
+          setTimeout(function () { siapkanPanggilan(); }, 120000);
         }
-        // 1) Hantar panggilan ke pelayan serta-merta (keepalive).
-        function fetchTamat() { fetchSiap = true; muatSemula(); }
-        fetch(f.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(fetchTamat, fetchTamat);
-        // 2) Suara dahulu, kemudian WhatsApp.
+        // Suara dahulu, kemudian WhatsApp.
         if (teks && suaraHidup() && 'speechSynthesis' in window) {
           try {
             var u = new SpeechSynthesisUtterance(teks);
