@@ -1,0 +1,137 @@
+import { Hono } from 'hono';
+import type { Env } from '../db';
+import { sql } from '../db';
+import { getLang } from '../i18n';
+import { dapatkanVapid, dapatkanTokenNotif, hantarTelegram } from '../notif';
+
+export const notifRoute = new Hono<{ Bindings: Env }>();
+
+// Service worker untuk Web Push. Mesti dihidang dari akar domain (/sw.js)
+// supaya skopnya meliputi seluruh app. Ia hanya menerima mesej push dan
+// memaparkan notifikasi (bunyi + getar); tiada caching halaman.
+const SW_JS = `
+self.addEventListener('install', function () { self.skipWaiting(); });
+self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+self.addEventListener('push', function (e) {
+  var d = {};
+  try { d = e.data ? e.data.json() : {}; } catch (err) {}
+  e.waitUntil(self.registration.showNotification(d.tajuk || 'Klinik', {
+    body: d.mesej || '',
+    tag: d.tag || 'giliran',
+    renotify: true,
+    requireInteraction: true,
+    vibrate: [400, 150, 400, 150, 800],
+    data: { url: d.url || '/' }
+  }));
+});
+self.addEventListener('notificationclick', function (e) {
+  e.notification.close();
+  var url = (e.notification.data && e.notification.data.url) || '/';
+  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (senarai) {
+    for (var i = 0; i < senarai.length; i++) {
+      if (senarai[i].url.indexOf('/giliran/status/') !== -1 || senarai[i].url.indexOf('/p/') !== -1) return senarai[i].focus();
+    }
+    return self.clients.openWindow(url);
+  }));
+});
+`;
+
+notifRoute.get('/sw.js', (c) => {
+  return new Response(SW_JS, {
+    headers: {
+      'Content-Type': 'application/javascript; charset=utf-8',
+      'Service-Worker-Allowed': '/',
+      'Cache-Control': 'no-store',
+    },
+  });
+});
+
+// Maklumat untuk tiket ini: kunci awam VAPID (untuk melanggan push) + pautan
+// Telegram (kalau bot sudah disambung di Tetapan) + status langganan semasa.
+notifRoute.get('/giliran/status/:id/notif-info', async (c) => {
+  const id = parseInt(c.req.param('id'), 10);
+  if (isNaN(id)) return c.json({ error: 'tidak_sah' }, 400);
+  const db = sql(c.env);
+  const rows = await db`SELECT id, no_telefon, status FROM pesakit_giliran WHERE id = ${id}`;
+  if (!rows.length) return c.json({ error: 'tiada_rekod' }, 404);
+  const giliran = rows[0] as any;
+
+  const vapid = await dapatkanVapid(db);
+  const tet = ((await db`SELECT telegram_bot_token, telegram_bot_username FROM tetapan_klinik WHERE id = 1`)[0] || {}) as any;
+
+  let telegram: string | null = null;
+  let telegramSambung = false;
+  if (tet.telegram_bot_token && tet.telegram_bot_username) {
+    const token = await dapatkanTokenNotif(db, id);
+    telegram = `https://t.me/${tet.telegram_bot_username}?start=${token}`;
+    let ada = await db`SELECT 1 FROM notif_langganan WHERE giliran_id = ${id} AND jenis = 'telegram' LIMIT 1`;
+    if (!ada.length) {
+      // Pesakit ini pernah sambung Telegram pada lawatan lepas → sambungkan
+      // tiket baharu secara automatik, tak payah tekan Start lagi.
+      const profil = await db`SELECT telegram_chat_id FROM pesakit_profil WHERE no_telefon = ${giliran.no_telefon} AND telegram_chat_id IS NOT NULL LIMIT 1`;
+      if (profil.length) {
+        await db`INSERT INTO notif_langganan (giliran_id, jenis, chat_id, bahasa) VALUES (${id}, 'telegram', ${(profil[0] as any).telegram_chat_id}, ${getLang(c)}) ON CONFLICT (giliran_id, chat_id) WHERE jenis = 'telegram' DO NOTHING`;
+        ada = [1] as any;
+      }
+    }
+    telegramSambung = ada.length > 0;
+  }
+
+  const push = await db`SELECT 1 FROM notif_langganan WHERE giliran_id = ${id} AND jenis = 'push' LIMIT 1`;
+  return c.json({ vapid: vapid.publicKey, telegram, telegramSambung, pushAktif: push.length > 0, status: giliran.status });
+});
+
+// Pelayar pesakit hantar langganan push (endpoint + kunci) untuk tiket ini.
+notifRoute.post('/giliran/status/:id/push', async (c) => {
+  const id = parseInt(c.req.param('id'), 10);
+  if (isNaN(id)) return c.json({ error: 'tidak_sah' }, 400);
+  const sub = (await c.req.json().catch(() => null)) as any;
+  const endpoint = String(sub?.endpoint || '');
+  const p256dh = String(sub?.keys?.p256dh || '');
+  const auth = String(sub?.keys?.auth || '');
+  if (!/^https:\/\//.test(endpoint) || endpoint.length > 1000 || !p256dh || !auth || p256dh.length > 200 || auth.length > 100) {
+    return c.json({ error: 'langganan_tidak_sah' }, 400);
+  }
+  const db = sql(c.env);
+  const ada = await db`SELECT 1 FROM pesakit_giliran WHERE id = ${id}`;
+  if (!ada.length) return c.json({ error: 'tiada_rekod' }, 404);
+  await db`
+    INSERT INTO notif_langganan (giliran_id, jenis, endpoint, p256dh, auth, bahasa)
+    VALUES (${id}, 'push', ${endpoint}, ${p256dh}, ${auth}, ${getLang(c)})
+    ON CONFLICT (giliran_id, endpoint) WHERE jenis = 'push' DO UPDATE SET p256dh = EXCLUDED.p256dh, auth = EXCLUDED.auth, bahasa = EXCLUDED.bahasa
+  `;
+  return c.json({ ok: true });
+});
+
+// Webhook bot Telegram. Dipasang oleh admin di Tetapan (setWebhook dengan
+// secret_token) — permintaan tanpa token rahsia yang betul ditolak.
+notifRoute.post('/telegram/webhook', async (c) => {
+  const db = sql(c.env);
+  const tet = ((await db`SELECT telegram_bot_token, telegram_rahsia FROM tetapan_klinik WHERE id = 1`)[0] || {}) as any;
+  if (!tet.telegram_bot_token || !tet.telegram_rahsia) return c.text('tidak aktif', 404);
+  if (c.req.header('X-Telegram-Bot-Api-Secret-Token') !== tet.telegram_rahsia) return c.text('dilarang', 403);
+
+  const update = (await c.req.json().catch(() => null)) as any;
+  const mesej = update?.message;
+  const chatId = mesej?.chat?.id;
+  if (chatId === undefined || chatId === null) return c.json({ ok: true });
+  const teks = String(mesej?.text || '').trim();
+  const balas = (t: string) => hantarTelegram(tet.telegram_bot_token, String(chatId), t);
+
+  const padan = teks.match(/^\/start(?:@\w+)?\s+([A-Za-z0-9]{8,64})$/);
+  if (padan) {
+    const rows = await db`SELECT id, no_giliran, no_telefon FROM pesakit_giliran WHERE notif_token = ${padan[1]}`;
+    if (!rows.length) {
+      await balas('Pautan ini tidak sah atau sudah tamat. Sila tekan butang Telegram di skrin tiket giliran anda sekali lagi.\nThis link is invalid or expired. Please tap the Telegram button on your queue ticket again.');
+    } else {
+      const g = rows[0] as any;
+      await db`INSERT INTO notif_langganan (giliran_id, jenis, chat_id, bahasa) VALUES (${g.id}, 'telegram', ${String(chatId)}, 'bm') ON CONFLICT (giliran_id, chat_id) WHERE jenis = 'telegram' DO NOTHING`;
+      // Ingat Telegram pesakit ini untuk lawatan akan datang (ikut no. telefon).
+      await db`UPDATE pesakit_profil SET telegram_chat_id = ${String(chatId)} WHERE no_telefon = ${g.no_telefon}`;
+      await balas(`✅ Berjaya! Anda akan dimaklumkan di sini bila No. ${g.no_giliran} hampir tiba dan bila dipanggil. Anda boleh tutup skrin tiket.\n\n✅ Done! You will be notified here when No. ${g.no_giliran} is almost up and when you are called.`);
+    }
+  } else {
+    await balas('Hai! Untuk terima notifikasi giliran, buka tiket giliran anda di laman klinik dan tekan butang Telegram.\nHi! To get queue notifications, open your queue ticket on the clinic page and tap the Telegram button.');
+  }
+  return c.json({ ok: true });
+});

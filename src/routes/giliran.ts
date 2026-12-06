@@ -276,6 +276,14 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             <div style="font-size:1.15rem;font-weight:700;">${t(lang, '✅ Sahkan No Giliran ')}${opts.noGiliran}</div>
           </button>
         </div>
+        ${opts.status !== 'selesai' ? `
+        <div id="kad-notif" style="padding:14px 18px 20px;border-top:1px dashed var(--line);text-align:center;">
+          <p style="margin:0 0 4px;font-weight:700;">${t(lang, '🔔 Terima notifikasi walaupun skrin ditutup')}</p>
+          <p class="muted" style="margin:0 0 12px;font-size:.88rem;">${t(lang, 'Telefon akan berbunyi bila giliran anda hampir tiba dan bila dipanggil.')}</p>
+          <button type="button" id="btn-notif-push" style="display:none;width:100%;margin:0 0 8px;padding:14px;">${t(lang, '📲 Hidupkan Notifikasi Telefon')}</button>
+          <a id="btn-notif-tg" href="#" target="_blank" rel="noopener" class="btn btn-secondary" style="display:none;width:100%;box-sizing:border-box;margin:0 0 8px;padding:14px;">${t(lang, '✈️ Terima Mesej di Telegram')}</a>
+          <p id="notif-msg" class="muted" style="margin:6px 0 0;font-size:.88rem;"></p>
+        </div>` : ''}
       </div>
     </div>
     <p class="muted" id="status-bunyi" style="text-align:center;margin-top:10px;"></p>
@@ -290,6 +298,104 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         <p class="muted" style="margin-top:8px;">${t(lang, 'Buka aplikasi bank anda → Scan QR → Masukkan jumlah bayaran.')}</p>
       </div>
     </div>` : ''}
+    ${opts.status !== 'selesai' ? `<script>
+    (function () {
+      var id = ${JSON.stringify(String(opts.id))};
+      var kad = document.getElementById('kad-notif');
+      if (!kad) return;
+      var btnPush = document.getElementById('btn-notif-push');
+      var btnTg = document.getElementById('btn-notif-tg');
+      var msg = document.getElementById('notif-msg');
+      var T = {
+        pushAktif: ${JSON.stringify(t(lang, '✅ Notifikasi telefon dihidupkan.'))},
+        tgAktif: ${JSON.stringify(t(lang, '✅ Telegram disambung.'))},
+        disekat: ${JSON.stringify(t(lang, 'Notifikasi disekat. Buka tetapan pelayar → Notifikasi → Benarkan untuk laman ini.'))},
+        ios: ${JSON.stringify(t(lang, 'iPhone: tekan butang Kongsi → "Tambah ke Skrin Utama", kemudian buka app dari ikon itu dan hidupkan notifikasi di sana.'))},
+        gagal: ${JSON.stringify(t(lang, 'Gagal menghidupkan notifikasi. Cuba lagi.'))},
+        tiadaSokongan: ${JSON.stringify(t(lang, 'Pelayar ini tidak menyokong notifikasi telefon.'))}
+      };
+      var sokongPush = ('serviceWorker' in navigator) && ('PushManager' in window) && ('Notification' in window);
+      var iosBelumPasang = /iPad|iPhone|iPod/.test(navigator.userAgent) && !(window.navigator.standalone || (window.matchMedia && window.matchMedia('(display-mode: standalone)').matches));
+      var pushAktif = false, tgAktif = false;
+
+      function u8(b64) {
+        var pad = '='.repeat((4 - b64.length % 4) % 4);
+        var raw = atob((b64 + pad).replace(/-/g, '+').replace(/_/g, '/'));
+        var out = new Uint8Array(raw.length);
+        for (var i = 0; i < raw.length; i++) out[i] = raw.charCodeAt(i);
+        return out;
+      }
+      function paparMesej() {
+        var bahagian = [];
+        if (pushAktif) bahagian.push(T.pushAktif);
+        if (tgAktif) bahagian.push(T.tgAktif);
+        if (bahagian.length) msg.textContent = bahagian.join(' ');
+      }
+      function kemasButang() {
+        if (pushAktif) btnPush.style.display = 'none';
+        if (tgAktif) btnTg.style.display = 'none';
+        paparMesej();
+      }
+      async function maklumat() {
+        var r = await fetch('/giliran/status/' + id + '/notif-info');
+        if (!r.ok) throw new Error('info');
+        return r.json();
+      }
+      async function langgan(info) {
+        var reg = await navigator.serviceWorker.register('/sw.js');
+        await navigator.serviceWorker.ready;
+        var sub = await reg.pushManager.getSubscription();
+        if (!sub) {
+          sub = await reg.pushManager.subscribe({ userVisibleOnly: true, applicationServerKey: u8(info.vapid) });
+        }
+        var res = await fetch('/giliran/status/' + id + '/push', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify(sub.toJSON()) });
+        if (!res.ok) throw new Error('daftar');
+        pushAktif = true;
+      }
+
+      btnPush.addEventListener('click', async function () {
+        msg.textContent = '';
+        try {
+          var izin = await Notification.requestPermission();
+          if (izin !== 'granted') { msg.textContent = T.disekat; return; }
+          await langgan(await maklumat());
+          kemasButang();
+        } catch (e) { msg.textContent = T.gagal; }
+      });
+
+      async function mula() {
+        var info;
+        try { info = await maklumat(); } catch (e) { return; }
+        // Notifikasi telefon
+        if (sokongPush && !iosBelumPasang) {
+          if (Notification.permission === 'granted') {
+            // Dah dibenarkan pada lawatan lepas → daftarkan tiket ini secara senyap.
+            try { await langgan(info); } catch (e) { btnPush.style.display = ''; }
+          } else if (Notification.permission === 'denied') {
+            msg.textContent = T.disekat;
+          } else {
+            btnPush.style.display = '';
+          }
+        } else if (iosBelumPasang) {
+          msg.textContent = T.ios;
+        } else {
+          msg.textContent = T.tiadaSokongan;
+        }
+        // Telegram
+        if (info.telegram) {
+          btnTg.href = info.telegram;
+          if (info.telegramSambung) tgAktif = true; else btnTg.style.display = '';
+        }
+        kemasButang();
+      }
+      mula();
+      // Selepas pesakit tekan Start di Telegram dan kembali ke skrin ini.
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden || tgAktif) return;
+        maklumat().then(function (info) { if (info.telegramSambung) { tgAktif = true; kemasButang(); } }).catch(function () {});
+      });
+    })();
+    </script>` : ''}
     <script>
     (function () {
       var id = ${JSON.stringify(String(opts.id))};

@@ -6,6 +6,7 @@ import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, 
 import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
+import { hantarPanggilan, telegramApi } from '../notif';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -375,6 +376,10 @@ adminRoute.post('/admin/panggil/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
   await db`UPDATE pesakit_giliran SET status = 'dipanggil', dipanggil_pada = now() WHERE id = ${id}`;
+  // Maklumkan pesakit melalui notifikasi telefon / Telegram (walaupun skrin
+  // tiket sudah ditutup). Di belakang tabir supaya admin tak perlu menunggu.
+  const urlPanggil = new URL(c.req.url);
+  c.executionCtx.waitUntil(hantarPanggilan(c.env, id, `${urlPanggil.protocol}//${urlPanggil.host}`).catch(() => {}));
   return c.redirect('/admin');
 });
 
@@ -1708,6 +1713,16 @@ adminRoute.post('/admin/mc/:id', async (c) => {
 adminRoute.get('/admin/tetapan', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
+  const tg = ((await sql(c.env)`SELECT (telegram_bot_token IS NOT NULL) AS ada, telegram_bot_username FROM tetapan_klinik WHERE id = 1`)[0] || {}) as any;
+  const tgMesej: Record<string, [string, string]> = {
+    ok: ['ok', t(lang, '✅ Bot Telegram berjaya disambung.')],
+    putus: ['ok', t(lang, 'Bot Telegram diputuskan.')],
+    format: ['ralat', t(lang, 'Token tidak sah. Salin penuh token daripada @BotFather (bentuk 123456789:AA...).')],
+    token: ['ralat', t(lang, 'Telegram menolak token ini. Semak semula token daripada @BotFather.')],
+    webhook: ['ralat', t(lang, 'Gagal pasang sambungan dengan Telegram. Cuba lagi sebentar lagi.')],
+  };
+  const tgPilih = tgMesej[c.req.query('tg') || ''];
+  const tgFlash = tgPilih ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;font-weight:600;${tgPilih[0] === 'ok' ? 'background:var(--brand-pale);color:var(--brand-dark);' : 'background:#fdecea;color:var(--danger);'}">${tgPilih[1]}</div>` : '';
   const body = `
     <h1>${t(lang, 'Tetapan Klinik')}</h1>
     <div class="card">
@@ -1758,6 +1773,20 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <button type="submit">${t(lang, 'Simpan')}</button>
       </form>
     </div>
+    <div class="card">
+      <h2 style="margin-top:0;">${t(lang, '🔔 Notifikasi Telegram')}</h2>
+      <p class="muted">${t(lang, 'Sambungkan bot Telegram klinik supaya pesakit dapat mesej bila giliran hampir tiba dan bila dipanggil, walaupun skrin tiket ditutup. Notifikasi telefon (tanpa Telegram) sudah aktif secara automatik.')}</p>
+      ${tgFlash}
+      ${tg.ada
+        ? `<p><b>${t(lang, '✅ Bot disambung: ')}@${escapeHtml(tg.telegram_bot_username || '')}</b></p>
+           <form method="post" action="/admin/tetapan/telegram/putus"><button type="submit" class="btn-secondary">${t(lang, 'Putuskan Bot Telegram')}</button></form>`
+        : `<p class="muted">${t(lang, 'Cara cipta bot: buka Telegram → cari @BotFather → hantar /newbot → ikut arahan → salin "token" yang diberi, tampal di bawah.')}</p>
+           <form method="post" action="/admin/tetapan/telegram">
+             <label>${t(lang, 'Token Bot Telegram')}</label>
+             <input name="telegram_bot_token" type="password" autocomplete="off" placeholder="123456789:AA..." required />
+             <button type="submit">${t(lang, 'Sambungkan Bot')}</button>
+           </form>`}
+    </div>
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <script>
       function gunaLokasiSemasa(btn) {
@@ -1779,6 +1808,32 @@ adminRoute.get('/admin/tetapan', async (c) => {
     </script>
   `;
   return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/tetapan/telegram', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const token = String(form.get('telegram_bot_token') || '').trim();
+  if (!/^\d{6,}:[A-Za-z0-9_-]{30,}$/.test(token)) return c.redirect('/admin/tetapan?tg=format');
+  const me = await telegramApi(token, 'getMe', {});
+  if (!me?.ok || !me.result?.username) return c.redirect('/admin/tetapan?tg=token');
+  const rahsia = crypto.randomUUID().replace(/-/g, '');
+  const u = new URL(c.req.url);
+  const set = await telegramApi(token, 'setWebhook', { url: `${u.protocol}//${u.host}/telegram/webhook`, secret_token: rahsia, allowed_updates: ['message'] });
+  if (!set?.ok) return c.redirect('/admin/tetapan?tg=webhook');
+  await db`UPDATE tetapan_klinik SET telegram_bot_token = ${token}, telegram_bot_username = ${me.result.username}, telegram_rahsia = ${rahsia} WHERE id = 1`;
+  return c.redirect('/admin/tetapan?tg=ok');
+});
+
+adminRoute.post('/admin/tetapan/telegram/putus', async (c) => {
+  const db = sql(c.env);
+  const baris = ((await db`SELECT telegram_bot_token FROM tetapan_klinik WHERE id = 1`)[0] || {}) as any;
+  if (baris.telegram_bot_token) await telegramApi(baris.telegram_bot_token, 'deleteWebhook', {}).catch(() => {});
+  await db`UPDATE tetapan_klinik SET telegram_bot_token = NULL, telegram_bot_username = NULL, telegram_rahsia = NULL WHERE id = 1`;
+  // Langganan Telegram sedia ada tak lagi boleh dihantar tanpa bot — buang.
+  await db`DELETE FROM notif_langganan WHERE jenis = 'telegram'`;
+  await db`UPDATE pesakit_profil SET telegram_chat_id = NULL`;
+  return c.redirect('/admin/tetapan?tg=putus');
 });
 
 adminRoute.post('/admin/tetapan', async (c) => {
