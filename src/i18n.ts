@@ -164,6 +164,7 @@ const KAMUS: Record<string, string> = {
   'tak payah isi borang lagi': 'no need to fill the form again',
   ', terus boleh tekan dapatkan no. giliran.': ', you can go straight to getting your queue number.',
   '💬 Simpan ke WhatsApp Saya': '💬 Save to My WhatsApp',
+  'WhatsApp akan minta pilih penerima — pilih nama anda sendiri (Message yourself), kemudian tekan hantar.': 'WhatsApp will ask you to pick a recipient — choose yourself (Message yourself), then tap send.',
   'Pautan tidak sah. Sila daftar semula di ': 'Invalid link. Please register again at ',
   'sini': 'here',
   'Giliran Saya': 'My Queue',

@@ -1009,16 +1009,6 @@ async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: numb
   return { id, noGiliran, sedangDilayan, baki };
 }
 
-// Tukar no. telefon tempatan (cth. 0192596865) kepada format antarabangsa
-// tanpa "+" (cth. 60192596865) yang diperlukan oleh pautan wa.me. Kalau
-// pelanggan dah taip dengan kod negara, kekalkan apa adanya (buang "+" sahaja).
-function noTelefonWa(noTelefon: string): string {
-  const digit = noTelefon.replace(/\D/g, '');
-  if (digit.startsWith('60')) return digit;
-  if (digit.startsWith('0')) return '60' + digit.slice(1);
-  return digit;
-}
-
 giliranRoute.post('/giliran', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
@@ -1062,7 +1052,8 @@ giliranRoute.post('/giliran', async (c) => {
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/${noTelefonWa(no_telefon)}?text=${encodeURIComponent(mesejWa)}" target="_blank">${t(lang, '💬 Simpan ke WhatsApp Saya')}</a>
+      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/?text=${encodeURIComponent(mesejWa)}" target="_blank">${t(lang, '💬 Simpan ke WhatsApp Saya')}</a>
+      <p class="muted" style="margin:8px 0 0;font-size:.82rem;">${t(lang, 'WhatsApp akan minta pilih penerima — pilih nama anda sendiri (Message yourself), kemudian tekan hantar.')}</p>
     </div>
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
