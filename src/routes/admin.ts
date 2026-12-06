@@ -300,7 +300,7 @@ adminRoute.get('/admin', async (c) => {
 
     <style>.wa-banner{margin:10px 0;padding:12px;border-radius:12px;background:#E8F8EE;border:1px solid #25D366;display:flex;flex-direction:column;gap:8px;text-align:center}.wa-banner-btn{display:block;background:#25D366;color:#fff;font-weight:700;padding:14px;border-radius:10px;text-decoration:none;font-size:16px}.wa-banner-tutup{font-size:13px;color:#555}</style>
     ${bannerWa}
-    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" checked style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama dahulu, kemudian buka WhatsApp')}</label>
+    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama dahulu, kemudian buka WhatsApp')}</label>
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
@@ -408,10 +408,10 @@ adminRoute.get('/admin', async (c) => {
     // ada jaring keselamatan 3 saat.
     (function () {
       var kotak = document.getElementById('suaraPanggil');
-      function suaraHidup() { try { return localStorage.getItem('suaraPanggil') !== '0'; } catch (e) { return true; } }
+      function suaraHidup() { try { return localStorage.getItem('suaraPanggilV2') === '1'; } catch (e) { return false; } }
       if (kotak) {
         kotak.checked = suaraHidup();
-        kotak.addEventListener('change', function () { try { localStorage.setItem('suaraPanggil', kotak.checked ? '1' : '0'); } catch (e) {} });
+        kotak.addEventListener('change', function () { try { localStorage.setItem('suaraPanggilV2', kotak.checked ? '1' : '0'); } catch (e) {} });
       }
       function pilihSuara(kod) {
         try {

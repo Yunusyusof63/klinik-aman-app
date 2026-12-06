@@ -304,6 +304,17 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       </div>
     </div>
     <p class="muted" id="status-bunyi" style="text-align:center;margin-top:10px;"></p>
+    <div id="overlay-dipanggil" role="alertdialog" aria-live="assertive" style="display:none;position:fixed;inset:0;z-index:9999;background:#0f7a3d;color:#fff;text-align:center;padding:28px 20px;overflow:auto;">
+      <div style="max-width:420px;margin:0 auto;display:flex;flex-direction:column;justify-content:center;min-height:100%;">
+        <div style="font-size:3.2rem;line-height:1;">🔔</div>
+        <h1 style="margin:10px 0 6px;font-size:2rem;color:#fff;">${t(lang, 'ANDA DIPANGGIL')}</h1>
+        <p style="margin:0 0 4px;font-size:1.1rem;">${t(lang, 'Nombor giliran anda')}</p>
+        <div style="font-size:5rem;font-weight:800;line-height:1.1;">${opts.noGiliran}</div>
+        <p style="margin:6px 0 22px;font-size:1.15rem;font-weight:700;">${t(lang, 'Sila masuk ke bilik rawatan sekarang.')}</p>
+        <button type="button" id="btn-dengar-panggilan" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:800;background:#fff;color:#0f7a3d;">${t(lang, '🔊 Tekan untuk dengar')}</button>
+        <button type="button" id="btn-tutup-panggilan" style="width:100%;margin-top:12px;border:2px solid rgba(255,255,255,.7);border-radius:14px;padding:14px;font-size:1rem;background:transparent;color:#fff;">${t(lang, 'Tutup')}</button>
+      </div>
+    </div>
     <p id="amaran-awal" style="text-align:center;margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
     <p id="wl-info" class="muted" style="text-align:center;margin-top:6px;font-size:13px;display:none;"></p>
     ${adaQr ? `
@@ -448,6 +459,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
+      var overlayEl = document.getElementById('overlay-dipanggil');
+      var judulAsal = document.title;
 
       // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
       // scan MyKad) — kebanyakan enjin suara anggap perkataan huruf besar
@@ -594,7 +607,54 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       // WhatsApp, atau skrin dikunci), pelayar sering senyapkan bunyi halaman —
       // jadi diulang sekali lagi sebaik pesakit kembali ke skrin ini.
       var umumTertunda = false;
+      // Skrin besar "ANDA DIPANGGIL" — penting pada iPhone/Safari yang menyenyapkan
+      // bunyi & suara sehingga skrin disentuh: ketukan pada butang di sini membuka
+      // kunci bunyi dan terus menyebut nombor, jadi pesakit tetap dapat tahu
+      // walaupun belum pernah tekan "Sahkan No Giliran".
+      function paparPanggilan() {
+        try { document.title = '🔔 ' + ${JSON.stringify(t(lang, 'ANDA DIPANGGIL'))} + ' - ' + noSendiri; } catch (e) {}
+        try { if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500]); } catch (e) {}
+        if (overlayEl) overlayEl.style.display = '';
+      }
+      function tutupPanggilan() {
+        if (overlayEl) overlayEl.style.display = 'none';
+        try { document.title = judulAsal; } catch (e) {}
+      }
+      function bukaKunciBunyi() {
+        try {
+          if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+          if (audioCtx.state === 'suspended') audioCtx.resume();
+        } catch (e) {}
+        try {
+          var senyap = new SpeechSynthesisUtterance(' ');
+          senyap.volume = 0;
+          window.speechSynthesis.speak(senyap);
+          kemaskiniSenaraiSuara();
+        } catch (e) {}
+      }
+      // Sebarang sentuhan pertama pada halaman pun cukup untuk membuka kunci bunyi.
+      (function () {
+        function sekali() {
+          bukaKunciBunyi();
+          document.removeEventListener('touchend', sekali, true);
+          document.removeEventListener('click', sekali, true);
+        }
+        document.addEventListener('touchend', sekali, true);
+        document.addEventListener('click', sekali, true);
+      })();
+      if (overlayEl) {
+        document.getElementById('btn-dengar-panggilan').addEventListener('click', function () {
+          bukaKunciBunyi();
+          umumkanBunyiDipanggil();
+        });
+        document.getElementById('btn-tutup-panggilan').addEventListener('click', tutupPanggilan);
+      }
+
       function umumkanDipanggil() {
+        paparPanggilan();
+        umumkanBunyiDipanggil();
+      }
+      function umumkanBunyiDipanggil() {
         umumTertunda = !!document.hidden;
         bunyikanLoceng();
         setTimeout(function () {
@@ -633,6 +693,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             }
           }
           if (data.status === 'selesai') {
+            tutupPanggilan();
             lepasWakeLock();
             wlPapar('');
             try { localStorage.removeItem('giliranAktif'); } catch (e) {}
@@ -703,7 +764,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         mintaWakeLock();
         if (umumTertunda) {
           umumTertunda = false;
-          if (lastStatus === 'dipanggil') umumkanDipanggil();
+          if (lastStatus === 'dipanggil') umumkanBunyiDipanggil();
         }
         // Timer dilambatkan/dihentikan semasa skrin tutup — kejar status terkini serta-merta.
         if (intervalId) kemaskini();
