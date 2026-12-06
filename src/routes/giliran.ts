@@ -577,6 +577,27 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         }
       }
 
+      // Bunyi loceng + panggilan suara diulang 2 kali supaya pelanggan lebih
+      // pasti perasan giliran dia dipanggil. Ulangan ke-2 tunggu BETUL-BETUL
+      // sehingga suara pertama habis dituturkan (bukan masa tetap) + 2 saat
+      // lagi, supaya tak bertindih walaupun nama panjang.
+      // Jika skrin tiket sedang tersembunyi (cth. telefon baru tukar ke
+      // WhatsApp, atau skrin dikunci), pelayar sering senyapkan bunyi halaman —
+      // jadi diulang sekali lagi sebaik pesakit kembali ke skrin ini.
+      var umumTertunda = false;
+      function umumkanDipanggil() {
+        umumTertunda = !!document.hidden;
+        bunyikanLoceng();
+        setTimeout(function () {
+          sebutGiliranSaya(function () {
+            setTimeout(function () {
+              bunyikanLoceng();
+              setTimeout(sebutGiliranSaya, 500);
+            }, 2000);
+          });
+        }, 500);
+      }
+
       var cubaanLepasSelesai = 0;
       function kemaskini() {
         fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
@@ -585,20 +606,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             statusBadge.textContent = statusLabelMap[data.status] || data.status;
             statusBadge.className = 'badge badge-' + data.status;
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
-              // Bunyi loceng + panggilan suara diulang 2 kali supaya pelanggan
-              // lebih pasti perasan giliran dia dipanggil. Ulangan ke-2 tunggu
-              // BETUL-BETUL sehingga suara pertama habis dituturkan (bukan
-              // masa tetap) + 2 saat lagi, supaya tak bertindih walaupun nama
-              // panjang.
-              bunyikanLoceng();
-              setTimeout(function () {
-                sebutGiliranSaya(function () {
-                  setTimeout(function () {
-                    bunyikanLoceng();
-                    setTimeout(sebutGiliranSaya, 500);
-                  }, 2000);
-                });
-              }, 500);
+              umumkanDipanggil();
             }
             if (data.status !== 'menunggu') {
               bakiWrap.style.display = 'none';
@@ -684,6 +692,10 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       document.addEventListener('visibilitychange', function () {
         if (document.hidden) return;
         mintaWakeLock();
+        if (umumTertunda) {
+          umumTertunda = false;
+          if (lastStatus === 'dipanggil') umumkanDipanggil();
+        }
         // Timer dilambatkan/dihentikan semasa skrin tutup — kejar status terkini serta-merta.
         if (intervalId) kemaskini();
       });
@@ -717,10 +729,15 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         // & status disembunyikan dahulu; pesakit kena tekan "Sila Dapatkan No
         // Giliran" dulu baru nombor keluar & bunyi diaktifkan sekali gus.
         btnDapatkan.addEventListener('click', function () {
+          var sudahDipanggil = lastStatus === 'dipanggil';
           btnDapatkan.style.display = 'none';
           kontenGiliran.style.display = '';
           btnAktif.style.display = 'none';
           aktifkanBunyi(true);
+          // Pautan dibuka semula (cth. tab dibuang pelayar semasa di WhatsApp)
+          // selepas giliran sudah dipanggil: tiada peralihan untuk dikesan,
+          // jadi umumkan sekarang.
+          if (sudahDipanggil) umumkanDipanggil();
         });
       } else {
         // Cuba aktifkan automatik serta-merta (senyap, tanpa papar mesej) —
