@@ -198,13 +198,6 @@ adminRoute.get('/admin', async (c) => {
   const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
   const stokRendah = await db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`;
 
-  const senarai = menunggu.map((r: any) => `
-    <div class="row">
-      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ` <span class="muted">(${t(lang, 'ditunda')})</span>` : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit}${t(lang, ' minit lagi)')}</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
-      <form method="post" action="/admin/panggil/${r.id}"><button type="submit">${t(lang, 'Panggil')}</button></form>
-    </div>
-  `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
-
   // Pautan WhatsApp "giliran anda sekarang" — buka WhatsApp dengan mesej siap
   // ditaip ke nombor pesakit; staff hanya tekan Hantar (WhatsApp tak benarkan
   // hantar tanpa sentuhan staff kecuali guna API berbayar).
@@ -213,6 +206,20 @@ adminRoute.get('/admin', async (c) => {
     const mesej = `Salam ${r.nama}, giliran anda sekarang (No. ${r.no_giliran}) di ${tetapan.nama_klinik}. Sila masuk. / Your turn is now (No. ${r.no_giliran}) at ${tetapan.nama_klinik}. Please come in.`;
     return `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
   };
+  // Atribut pada borang Panggil: skrip di bawah buka WhatsApp serentak dengan
+  // memanggil pesakit, jadi staff cuma tekan SEKALI.
+  const waAttr = (r: any): string => {
+    const u = pautanWaPanggil(r);
+    return u ? ` data-wa="${escapeHtml(u)}" data-id="${escapeHtml(r.id)}"` : '';
+  };
+
+  const senarai = menunggu.map((r: any) => `
+    <div class="row">
+      <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ` <span class="muted">(${t(lang, 'ditunda')})</span>` : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit}${t(lang, ' minit lagi)')}</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
+      <form method="post" action="/admin/panggil/${r.id}"${waAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>
+    </div>
+  `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
+
   const waIdQuery = Number(c.req.query('wa'));
   let bannerWa = '';
   if (Number.isInteger(waIdQuery) && waIdQuery > 0 && sedang && Number(sedang.id) === waIdQuery && sedang.no_telefon) {
@@ -241,8 +248,8 @@ adminRoute.get('/admin', async (c) => {
   // (jika ada) diletak dahulu, diikuti baki senarai menunggu, dihadkan 4 baris
   // supaya kad tak terlalu panjang (senarai penuh kekal di bawah).
   const girlianRingkas = [
-    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, status: 'dipanggil' as const }] : []),
-    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, status: 'menunggu' as const })),
+    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, no_telefon: sedang.no_telefon, status: 'dipanggil' as const }] : []),
+    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, no_telefon: r.no_telefon, status: 'menunggu' as const })),
   ].slice(0, 4);
 
   const girlianRingkasHtml = girlianRingkas.length
@@ -256,7 +263,7 @@ adminRoute.get('/admin', async (c) => {
       ${
         r.status === 'dipanggil'
           ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Selesai')}</button></form>`
-          : `<form method="post" action="/admin/panggil/${r.id}"><button type="submit">${t(lang, 'Panggil')}</button></form>`
+          : `<form method="post" action="/admin/panggil/${r.id}"${waAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>`
       }
     </div>`
         )
@@ -356,7 +363,7 @@ adminRoute.get('/admin', async (c) => {
       ${girlianRingkasHtml}
       ${
         panggilSeterusnyaId
-          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
+          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${waAttr(menunggu[0])}><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
           : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}${t(lang, 'Tiada Pesakit Menunggu')}</button>`
       }
     </div>
@@ -383,6 +390,24 @@ adminRoute.get('/admin', async (c) => {
       ${sedangBody}
     </div>
 
+    <script>
+    // Satu tekanan Panggil = panggil pesakit + buka WhatsApp dengan mesej siap.
+    // window.open mesti dipanggil serta-merta (dalam tekanan yang sama) supaya
+    // tak disekat pelayar; panggilan ke pelayan dihantar serentak (keepalive).
+    document.addEventListener('submit', function (e) {
+      var f = e.target;
+      if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
+      e.preventDefault();
+      if (f.getAttribute('data-hantar')) return;
+      f.setAttribute('data-hantar', '1');
+      var btn = f.querySelector('button'); if (btn) btn.disabled = true;
+      var w = null;
+      try { w = window.open(f.getAttribute('data-wa'), '_blank'); } catch (err) {}
+      var id = f.getAttribute('data-id');
+      function siap() { location.replace(w ? '/admin' : '/admin?wa=' + encodeURIComponent(id)); }
+      fetch(f.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(siap, siap);
+    });
+    </script>
     <nav class="bottom-nav2">
       <a href="/admin" class="active">${ikon2.rumah}${t(lang, 'Utama')}</a>
       <a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>
