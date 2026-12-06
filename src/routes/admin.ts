@@ -7,7 +7,7 @@ import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { hantarPanggilan, telegramApi } from '../notif';
-import { PILIHAN_UJI, TEKS_UJI, janaSuara } from '../suara_tts';
+import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -488,21 +488,36 @@ adminRoute.get('/admin', async (c) => {
   return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
-// Halaman ujian sementara: dengar beberapa suara perempuan Melayu sebelum pilih satu.
+// Halaman ujian sementara: dengar suara perempuan Melayu percuma sebelum pilih satu.
 adminRoute.get('/admin/suara-uji', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
-  const butang = PILIHAN_UJI.map((p) => `<div class="card" style="margin:10px 0;"><b>${escapeHtml(p.label)}</b><br/><button class="btn" data-id="${escapeHtml(p.id)}" style="margin-top:8px;width:100%;">▶ Dengar</button><div class="muted" id="st-${escapeHtml(p.id)}" style="margin-top:6px;font-size:.85rem;"></div></div>`).join('');
+  const butang = PILIHAN_PERCUMA.map((p) => `<div class="card" style="margin:10px 0;"><b>${escapeHtml(p.label)}</b><br/><button class="btn" data-id="${escapeHtml(p.id)}" data-jenis="${escapeHtml(p.jenis)}" style="margin-top:8px;width:100%;">▶ Dengar</button><div class="muted" id="st-${escapeHtml(p.id)}" style="margin-top:6px;font-size:.85rem;"></div></div>`).join('');
   const body = `
-    <p class="muted">Ayat ujian: <b>${escapeHtml(TEKS_UJI)}</b><br/>Tekan Dengar pada setiap suara dan pilih yang paling sedap & jelas. Setiap tekan guna kredit AI yang sangat kecil.</p>
+    <p class="muted">Ayat ujian: <b>${escapeHtml(TEKS_UJI)}</b><br/>Tekan Dengar pada setiap suara dan pilih yang paling sedap & jelas. Semua pilihan di sini percuma.</p>
     ${butang}
     <audio id="pemain" controls style="width:100%;margin-top:10px;"></audio>
     <script>
     (function () {
+      var TEKS = ${JSON.stringify(TEKS_UJI)};
       var pemain = document.getElementById('pemain');
+      function suaraPeranti(st) {
+        if (!('speechSynthesis' in window)) { st.textContent = '❌ Telefon ini tiada suara bercakap'; return; }
+        var senarai = speechSynthesis.getVoices().filter(function (v) { return /^(ms|may)/i.test(v.lang); });
+        if (!senarai.length) { st.textContent = '❌ Tiada suara Melayu dipasang dalam telefon ini'; return; }
+        speechSynthesis.cancel();
+        var u = new SpeechSynthesisUtterance(TEKS);
+        u.lang = 'ms-MY'; u.voice = senarai[0];
+        u.onend = function () { st.textContent = '✅ Selesai (suara: ' + senarai[0].name + ')'; };
+        u.onerror = function (e) { st.textContent = '❌ Ralat: ' + (e.error || ''); };
+        st.textContent = 'Bermain (suara: ' + senarai[0].name + ')…';
+        speechSynthesis.speak(u);
+      }
+      if ('speechSynthesis' in window) { speechSynthesis.getVoices(); }
       document.querySelectorAll('button[data-id]').forEach(function (b) {
         b.addEventListener('click', function () {
           var id = b.getAttribute('data-id'), st = document.getElementById('st-' + id);
+          if (b.getAttribute('data-jenis') === 'peranti') { suaraPeranti(st); return; }
           st.textContent = 'Menjana suara… (beberapa saat)'; b.disabled = true;
           fetch('/admin/suara-uji/jana', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
             .then(function (r) { return r.json(); })
@@ -525,12 +540,12 @@ adminRoute.post('/admin/suara-uji/jana', async (c) => {
   const db = sql(c.env);
   let id = '';
   try { id = String(((await c.req.json()) as any)?.id || ''); } catch {}
-  const p = PILIHAN_UJI.find((x) => x.id === id);
+  const p = PILIHAN_PERCUMA.find((x) => x.id === id && x.jenis === 'google');
   if (!p) return c.json({ ok: false, mesej: 'Pilihan tidak sah' }, 400);
   try {
-    const url = await janaSuara(c.env, p, TEKS_UJI);
-    await db`INSERT INTO suara_log (pilihan, ok, mesej) VALUES (${id}, true, ${url.slice(0, 300)})`;
-    return c.json({ ok: true, url });
+    const { bytes, jenis } = await janaGoogle(TEKS_UJI, p.kelajuan ?? 1);
+    await db`INSERT INTO suara_log (pilihan, ok, mesej) VALUES (${id}, true, ${`${bytes.length} bait ${jenis}`})`;
+    return c.json({ ok: true, url: 'data:audio/mpeg;base64,' + keBase64(bytes) });
   } catch (e: any) {
     const mesej = String(e?.message || e).slice(0, 500);
     await db`INSERT INTO suara_log (pilihan, ok, mesej) VALUES (${id}, false, ${mesej})`;

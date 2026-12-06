@@ -21,3 +21,29 @@ export async function janaSuara(env: Env, p: PilihanSuara, teks: string): Promis
   if (!url || typeof url !== 'string') throw new Error('Tiada audio dalam jawapan: ' + JSON.stringify(r).slice(0, 300));
   return url;
 }
+
+// ---- Pilihan percuma (tanpa kredit AI) ----
+export type PilihanPercuma = { id: string; label: string; jenis: 'google' | 'peranti'; kelajuan?: number };
+
+export const PILIHAN_PERCUMA: PilihanPercuma[] = [
+  { id: 'gt-ms', label: 'Google — suara perempuan Melayu (percuma)', jenis: 'google', kelajuan: 1 },
+  { id: 'gt-ms-perlahan', label: 'Google — sama, tapi lebih perlahan', jenis: 'google', kelajuan: 0.5 },
+  { id: 'peranti', label: 'Suara Melayu dalam telefon ini sendiri', jenis: 'peranti' },
+];
+
+/** Ambil audio mp3 suara perempuan Melayu daripada perkhidmatan TTS Google Translate (tanpa kunci). */
+export async function janaGoogle(teks: string, kelajuan = 1): Promise<{ bytes: Uint8Array; jenis: string }> {
+  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ms&ttsspeed=' + kelajuan + '&q=' + encodeURIComponent(teks);
+  const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', Referer: 'https://translate.google.com/' } });
+  if (!r.ok) throw new Error('Google balas ' + r.status);
+  const jenis = r.headers.get('content-type') || '';
+  const bytes = new Uint8Array(await r.arrayBuffer());
+  if (!/audio|mpeg|octet-stream/i.test(jenis) || bytes.length < 500) throw new Error(`Jawapan bukan audio (${jenis}, ${bytes.length} bait)`);
+  return { bytes, jenis };
+}
+
+export function keBase64(b: Uint8Array): string {
+  let s = '';
+  for (let i = 0; i < b.length; i += 0x8000) s += String.fromCharCode(...b.subarray(i, i + 0x8000));
+  return btoa(s);
+}
