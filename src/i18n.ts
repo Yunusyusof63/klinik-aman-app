@@ -257,6 +257,8 @@ const KAMUS: Record<string, string> = {
   'Senarai Doktor': 'Doctor List',
   'Tiada doktor didaftarkan lagi.': 'No doctors registered yet.',
   'Syif: ': 'Shift: ',
+  'Jam': 'Hour',
+  'Minit': 'Minute',
 
   // ===== Admin: stok ubat =====
   'Tambah Ubat': 'Add Medicine',

@@ -5,7 +5,7 @@ import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
 import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
-import { getLang, t, butangTukarBahasa } from '../i18n';
+import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -776,13 +776,34 @@ adminRoute.post('/admin/akaun/:id/padam', async (c) => {
   return c.redirect(`/admin/akaun${bulan ? '?bulan=' + bulan : ''}`);
 });
 
+// Pemilih waktu 12 jam (Jam + Minit + AM/PM). <input type="time"> ikut tetapan
+// 24 jam telefon dan tak boleh dipaksa 12 jam, jadi guna tiga <select>; nilai
+// sebenar dihantar sebagai "HH:MM" (24 jam) melalui input tersembunyi.
+function pemilihMasa12(nama: string, lang: Lang): string {
+  const jam = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
+  const minit = Array.from({ length: 12 }, (_, i) => { const m = String(i * 5).padStart(2, '0'); return `<option value="${m}">${m}</option>`; }).join('');
+  return `<div class="pilih-masa" style="display:flex;gap:8px;">
+    <select class="pm-jam" aria-label="${t(lang, 'Jam')}" style="flex:1;"><option value="">${t(lang, 'Jam')}</option>${jam}</select>
+    <select class="pm-minit" aria-label="${t(lang, 'Minit')}" style="flex:1;">${minit}</select>
+    <select class="pm-ampm" aria-label="AM/PM" style="flex:1;"><option value="AM">AM</option><option value="PM">PM</option></select>
+    <input type="hidden" name="${nama}" value="" />
+  </div>`;
+}
+
 adminRoute.get('/admin/doktor', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
   const db = sql(c.env);
   const senaraiDoktor = await db`SELECT id, nama, no_pendaftaran, aktif, syif_mula, syif_akhir FROM doktor ORDER BY dicipta_pada DESC`;
 
-  const fmtMasa = (t: string | null) => (t ? String(t).slice(0, 5) : '');
+  // "21:00:00" -> "9:00 PM" (paparan 12 jam, AM/PM)
+  const fmtMasa = (tm: string | null) => {
+    if (!tm) return '';
+    const [hh, mm] = String(tm).slice(0, 5).split(':');
+    const h = parseInt(hh, 10);
+    if (isNaN(h)) return String(tm).slice(0, 5);
+    return `${h % 12 === 0 ? 12 : h % 12}:${mm} ${h >= 12 ? 'PM' : 'AM'}`;
+  };
 
   const senarai = senaraiDoktor.map((r: any) => `
     <div class="row">
@@ -812,12 +833,25 @@ adminRoute.get('/admin/doktor', async (c) => {
         <label>${t(lang, 'No. Pendaftaran (pilihan)')}</label>
         <input name="no_pendaftaran" />
         <label>${t(lang, 'Waktu Mula Syif (pilihan)')}</label>
-        <input name="syif_mula" type="time" />
+        ${pemilihMasa12('syif_mula', lang)}
         <label>${t(lang, 'Waktu Akhir Syif (pilihan)')}</label>
-        <input name="syif_akhir" type="time" />
+        ${pemilihMasa12('syif_akhir', lang)}
         <p class="muted">${t(lang, 'Isi waktu syif supaya sistem boleh cadangkan doktor ini secara automatik bila jana sijil cuti sakit ikut waktu. Kosongkan jika tak perlu.')}</p>
         <button type="submit">${t(lang, 'Tambah Doktor')}</button>
       </form>
+      <script>
+        // Gabung Jam + Minit + AM/PM menjadi nilai 24 jam "HH:MM" dalam input tersembunyi.
+        Array.prototype.forEach.call(document.querySelectorAll('.pilih-masa'), function(w){
+          var jam = w.querySelector('.pm-jam'), minit = w.querySelector('.pm-minit'), ap = w.querySelector('.pm-ampm'), out = w.querySelector('input[type=hidden]');
+          function kemas(){
+            if (!jam.value) { out.value = ''; return; }
+            var h = parseInt(jam.value, 10) % 12 + (ap.value === 'PM' ? 12 : 0);
+            out.value = (h < 10 ? '0' : '') + h + ':' + minit.value;
+          }
+          jam.addEventListener('change', kemas); minit.addEventListener('change', kemas); ap.addEventListener('change', kemas);
+          kemas();
+        });
+      </script>
     </div>
     <div class="card">
       <h2>${t(lang, 'Senarai Doktor')}</h2>
