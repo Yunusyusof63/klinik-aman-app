@@ -3,7 +3,8 @@ import type { Env } from '../db';
 import { sql } from '../db';
 import { getLang } from '../i18n';
 import { dapatkanVapid, dapatkanTokenNotif, hantarTelegram } from '../notif';
-import { binaPengumuman } from '../suara';
+import { binaPengumuman, teksPengumumanMs } from '../suara';
+import { janaGoogle, keBase64 } from '../suara_tts';
 
 export const notifRoute = new Hono<{ Bindings: Env }>();
 
@@ -150,6 +151,38 @@ notifRoute.get('/giliran/suara/:bahasa/:no', (c) => {
   const wav = binaPengumuman(bahasa, no);
   if (!wav) return c.text('Nombor tidak sah', 404);
   return new Response(wav, { headers: { 'Content-Type': 'audio/wav', 'Content-Length': String(wav.length), 'Cache-Control': 'public, max-age=86400' } });
+});
+
+// Suara perempuan Melayu untuk pengumuman (iPhone dan telefon tanpa suara Melayu):
+// sebutan "Nombor N, sila masuk bilik rawatan." diambil sekali daripada
+// perkhidmatan TTS Google Translate (percuma, tanpa kunci) lalu disimpan dalam
+// pangkalan data — selepas itu tiada panggilan keluar lagi. Hanya ayat tetap
+// dihantar ke Google; nama/data pesakit TIDAK dihantar. Jika Google gagal, halaman
+// tiket jatuh balik ke suara espeak (/giliran/suara/...).
+notifRoute.get('/giliran/suara-ms/:no', async (c) => {
+  const no = Number(c.req.param('no'));
+  const teks = teksPengumumanMs(no);
+  if (!teks) return c.text('Nombor tidak sah', 404);
+  const db = sql(c.env);
+  const kunci = 'ms-google-v1/' + no;
+  let b64: string | null = null;
+  try {
+    const r = await db`SELECT mp3_b64 FROM suara_cache WHERE kunci = ${kunci}`;
+    if (r.length) b64 = (r[0] as any).mp3_b64 as string;
+  } catch {}
+  if (!b64) {
+    try {
+      const { bytes } = await janaGoogle(teks, 1);
+      b64 = keBase64(bytes);
+      try { await db`INSERT INTO suara_cache (kunci, mp3_b64) VALUES (${kunci}, ${b64}) ON CONFLICT (kunci) DO NOTHING`; } catch {}
+    } catch (e: any) {
+      return c.text('Suara tidak tersedia: ' + String(e?.message || e).slice(0, 100), 502);
+    }
+  }
+  const bin = atob(b64);
+  const u8 = new Uint8Array(bin.length);
+  for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
+  return new Response(u8, { headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(u8.length), 'Cache-Control': 'public, max-age=86400' } });
 });
 
 notifRoute.post('/giliran/status/:id/diag', async (c) => {

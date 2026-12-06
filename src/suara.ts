@@ -122,3 +122,12 @@ export function binaPengumuman(bahasa: BahasaSuara, n: number): Uint8Array | nul
   const sekali = [loceng(2.2), senyap(0.5), suara];
   return bungkusWav(gabung([...sekali, senyap(2.0), ...sekali]));
 }
+
+const KATA_DIGIT: Record<string, string> = { '1': 'satu', '2': 'dua', '3': 'tiga', '4': 'empat', '5': 'lima', '6': 'enam', '7': 'tujuh', '8': 'lapan', '9': 'sembilan' };
+
+/** Ayat pengumuman Bahasa Melayu bagi nombor 1..999, cth. "Nombor empat belas, sila masuk bilik rawatan." */
+export function teksPengumumanMs(n: number): string | null {
+  const kata = perkataanNombor('ms', n);
+  if (!kata) return null;
+  return 'Nombor ' + kata.map((k) => KATA_DIGIT[k] || k).join(' ') + ', sila masuk bilik rawatan.';
+}

@@ -526,21 +526,84 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       // rawatan", diulang sekali) dibina oleh pelayan dan dimuat turun awal-awal
       // supaya sedia bila giliran dipanggil. Jika gagal, guna suara telefon seperti dulu.
       var urlPengumuman = null, pengumumanDimuat = false, cubaMuat = 0, pengumumanPasang = false;
-      function sediaPengumuman() {
-        if (urlPengumuman || pengumumanDimuat || cubaMuat >= 4 || lastStatus === 'selesai') return;
-        if (!window.fetch || !window.URL || !URL.createObjectURL) return;
-        pengumumanDimuat = true; cubaMuat++;
-        fetch('/giliran/suara/' + ${JSON.stringify(lang === 'en' ? 'en' : 'bm')} + '/' + encodeURIComponent(noSendiri))
+      // Suara perempuan Melayu (Google, disimpan di pelayan) untuk pengumuman BM:
+      // fail mp3 dinyahkod di sini, lalu digabung dengan loceng menjadi SATU fail
+      // WAV (loceng, suara, jeda, ulang sekali) supaya dimainkan melalui elemen
+      // <audio> yang sama seperti sebelum ini. Jika gagal, guna suara espeak
+      // dari pelayan.
+      var ADA_BM = ${JSON.stringify(lang !== 'en')};
+      var eIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
+      function nyahkodMp3(ab) {
+        return new Promise(function (ok, gagal) {
+          var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (!AC) { gagal(new Error('tiada OfflineAudioContext')); return; }
+          var ctx = new AC(1, 1, 24000);
+          var p = ctx.decodeAudioData(ab, ok, function (e) { gagal(e || new Error('nyahkod gagal')); });
+          if (p && p.then) p.then(ok, function (e) { gagal(e || new Error('nyahkod gagal')); });
+        }).then(function (buf) { return { data: buf.getChannelData(0), sr: buf.sampleRate }; });
+      }
+      function gabungPengumuman(suara, sr) {
+        var puncak = 0, i;
+        for (i = 0; i < suara.length; i++) { var a = Math.abs(suara[i]); if (a > puncak) puncak = a; }
+        var skala = puncak > 0.01 ? Math.min(4, 0.9 / puncak) : 1;
+        var sv = new Float32Array(suara.length);
+        for (i = 0; i < suara.length; i++) sv[i] = Math.max(-1, Math.min(1, suara[i] * skala));
+        function senyapPcm(s) { return new Float32Array(Math.floor(sr * s)); }
+        function locengPcm(s) {
+          var n = Math.floor(sr * s), o = new Float32Array(n);
+          for (var j = 0; j < n; j++) {
+            var t = j / sr, k = t % 0.55, f = (Math.floor(t / 0.55) % 2 === 0) ? 880 : 1175;
+            var env = k < 0.01 ? k / 0.01 : Math.exp(-(k - 0.01) * 5);
+            o[j] = Math.sin(2 * Math.PI * f * t) * env * 0.85;
+          }
+          return o;
+        }
+        var sekali = [locengPcm(2.2), senyapPcm(0.5), sv];
+        var bhg = sekali.concat([senyapPcm(2.0)], sekali);
+        var jum = 0;
+        for (i = 0; i < bhg.length; i++) jum += bhg[i].length;
+        var buf = new ArrayBuffer(44 + jum * 2), v = new DataView(buf);
+        function tulis(o, t) { for (var q = 0; q < t.length; q++) v.setUint8(o + q, t.charCodeAt(q)); }
+        tulis(0, 'RIFF'); v.setUint32(4, 36 + jum * 2, true); tulis(8, 'WAVE'); tulis(12, 'fmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        tulis(36, 'data'); v.setUint32(40, jum * 2, true);
+        var pos = 44;
+        for (i = 0; i < bhg.length; i++) {
+          for (var m = 0; m < bhg[i].length; m++) { v.setInt16(pos, Math.round(Math.max(-1, Math.min(1, bhg[i][m])) * 32767), true); pos += 2; }
+        }
+        return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      }
+      function ambilGoogleMs() {
+        return fetch('/giliran/suara-ms/' + encodeURIComponent(noSendiri))
+          .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
+          .then(nyahkodMp3)
+          .then(function (d) {
+            if (!d.data || d.data.length < d.sr * 0.5) throw new Error('suara terlalu pendek');
+            urlPengumuman = gabungPengumuman(d.data, d.sr);
+            diag('suara_fail', 'sedia google ' + d.data.length);
+          });
+      }
+      function ambilEspeak() {
+        return fetch('/giliran/suara/' + ${JSON.stringify(lang === 'en' ? 'en' : 'bm')} + '/' + encodeURIComponent(noSendiri))
           .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.blob(); })
           .then(function (b) {
             urlPengumuman = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
             diag('suara_fail', 'sedia ' + b.size);
-          })
-          .catch(function (er) {
-            pengumumanDimuat = false;
-            diag('suara_fail', 'ralat ' + (er && er.message));
-            setTimeout(sediaPengumuman, 4000 * cubaMuat);
           });
+      }
+      function sediaPengumuman() {
+        if (urlPengumuman || pengumumanDimuat || cubaMuat >= 4 || lastStatus === 'selesai') return;
+        if (!window.fetch || !window.URL || !URL.createObjectURL) return;
+        pengumumanDimuat = true; cubaMuat++;
+        var kerja = ADA_BM
+          ? ambilGoogleMs().catch(function (er) { diag('suara_fail', 'google ralat ' + (er && er.message) + ' -> espeak'); return ambilEspeak(); })
+          : ambilEspeak();
+        kerja.catch(function (er) {
+          pengumumanDimuat = false;
+          diag('suara_fail', 'ralat ' + (er && er.message));
+          setTimeout(sediaPengumuman, 4000 * cubaMuat);
+        });
       }
       // Dipanggil bila giliran dipanggil. Pulangkan true jika fail audio sedang
       // dimainkan; bilaGagal dipanggil jika pelayar menolak main (cth. belum
@@ -708,7 +771,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});
           if (suaraPilih) ucap.voice = suaraPilih;
           ucap.rate = 0.9;
-          ucap.onstart = function () { diag('suara_mula', ''); };
+          ucap.onstart = function () { suaraMula = true; diag('suara_mula', ''); };
           if (!bilaSiap) ucap.onerror = function (ev) { diag('suara_ralat', ev && ev.error); };
           if (bilaSiap) {
             var sudahPanggil = false;
@@ -717,7 +780,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
               sudahPanggil = true;
               bilaSiap();
             };
-            ucap.onend = function () { diag('suara_tamat', ''); panggilSekali(); };
+            ucap.onend = function () { suaraMula = true; diag('suara_tamat', ''); panggilSekali(); };
             ucap.onerror = function (ev) { diag('suara_ralat', ev && ev.error); panggilSekali(); };
             // Jaring keselamatan — sesetengah pelayar kadang tak panggil
             // onend/onerror, jadi pastikan ulangan tetap jadi lepas 8 saat
@@ -800,10 +863,35 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       // "Tekan untuk dengar" semasa pengumuman automatik masih berjalan,
       // rantaian lama dihentikan (jika tidak, suara saling memotong — rekod
       // diagnostik menunjukkan ralat 'canceled' berulang).
-      var siriUmum = 0;
+      var siriUmum = 0, suaraMula = false;
+      // Telefon (bukan iPhone) yang ada suara Melayu sendiri: guna suara itu dahulu
+      // (lebih semula jadi). iPhone sentiasa guna fail audio kerana suara telefon
+      // disenyapkan oleh suis senyap.
+      function suaraTelefonMelayuAda() {
+        if (!ADA_BM || eIos || !('speechSynthesis' in window)) return false;
+        if (!suaraSenarai.length) kemaskiniSenaraiSuara();
+        for (var i = 0; i < suaraSenarai.length; i++) {
+          if ((suaraSenarai[i].lang || '').toLowerCase().indexOf('ms') === 0) return true;
+        }
+        return false;
+      }
       function umumkanBunyiDipanggil() {
         var siri = ++siriUmum;
         umumTertunda = !!document.hidden;
+        if (suaraTelefonMelayuAda()) {
+          suaraMula = false;
+          diag('pengumuman', 'suara telefon Melayu');
+          umumSuaraTelefon(siri);
+          // Jaring keselamatan: jika suara telefon tak bermula dalam 3.5 saat
+          // (cth. pelayar menyekatnya), guna fail audio yang sudah sedia.
+          setTimeout(function () {
+            if (siri !== siriUmum || suaraMula || !urlPengumuman) return;
+            diag('pengumuman', 'suara telefon senyap -> fail audio');
+            var siri2 = ++siriUmum;
+            mainkanPengumuman(siri2, function () {});
+          }, 3500);
+          return;
+        }
         if (mainkanPengumuman(siri, function () { umumSuaraTelefon(siri); })) return;
         umumSuaraTelefon(siri);
       }
