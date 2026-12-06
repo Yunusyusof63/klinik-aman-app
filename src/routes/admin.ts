@@ -173,6 +173,15 @@ adminRoute.get('/admin', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
   const db = sql(c.env);
+  // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
+  // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
+  // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
+  const PILIHAN_JANGKAAN = [15, 30, 45, 60, 90, 120];
+  let pilihanDijangkaMinit = 60;
+  if (!tetapan.doktor_hadir && tetapan.doktor_dijangka_tiba) {
+    const baki = Math.max(0, (new Date(tetapan.doktor_dijangka_tiba).getTime() - Date.now()) / 60000);
+    pilihanDijangkaMinit = PILIHAN_JANGKAAN.reduce((a, b) => (Math.abs(b - baki) < Math.abs(a - baki) ? b : a));
+  }
   const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
   const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
@@ -290,12 +299,8 @@ adminRoute.get('/admin', async (c) => {
       </div>
       <form method="post" action="/admin/doktor-hadir/tiada" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:${tetapan.doktor_hadir ? '0' : '10px'};">
         <select name="dijangka_minit" style="flex:1;min-width:140px;">
-          <option value="15">${t(lang, '≈15 minit lagi')}</option>
-          <option value="30">${t(lang, '≈30 minit lagi')}</option>
-          <option value="45">${t(lang, '≈45 minit lagi')}</option>
-          <option value="60" selected>${t(lang, '≈1 jam lagi')}</option>
-          <option value="90">${t(lang, '≈1 jam 30 minit lagi')}</option>
-          <option value="120">${t(lang, '≈2 jam lagi')}</option>
+          ${[[15, '≈15 minit lagi'], [30, '≈30 minit lagi'], [45, '≈45 minit lagi'], [60, '≈1 jam lagi'], [90, '≈1 jam 30 minit lagi'], [120, '≈2 jam lagi']]
+            .map(([m, label]) => `<option value="${m}"${m === pilihanDijangkaMinit ? ' selected' : ''}>${t(lang, label as string)}</option>`).join('')}
         </select>
         <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Kemaskini Jangkaan Tiba')}</button>
       </form>
