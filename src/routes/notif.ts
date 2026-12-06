@@ -135,3 +135,25 @@ notifRoute.post('/telegram/webhook', async (c) => {
   }
   return c.json({ ok: true });
 });
+
+// Diagnostik ringkas: halaman tiket melaporkan apa yang berlaku di telefon
+// pesakit (bunyi dibuka kunci? loceng/suara berjaya atau ralat apa?) supaya
+// punca "senyap" boleh dilihat terus tanpa meneka. Tiada data peribadi
+// (hanya jenis acara + User-Agent); had 80 baris untuk setiap tiket.
+notifRoute.post('/giliran/status/:id/diag', async (c) => {
+  const id = parseInt(c.req.param('id'), 10);
+  if (isNaN(id)) return c.json({ ok: false }, 400);
+  let b: any = null;
+  try { b = await c.req.json(); } catch { return c.json({ ok: false }, 400); }
+  const acara = String((b && b.e) || '').slice(0, 40);
+  const butiran = String((b && b.d) || '').slice(0, 300);
+  if (!acara) return c.json({ ok: false }, 400);
+  const ua = (c.req.header('user-agent') || '').slice(0, 160);
+  const db = sql(c.env);
+  const ada = await db`SELECT 1 FROM pesakit_giliran WHERE id = ${id}`;
+  if (!ada.length) return c.json({ ok: false }, 404);
+  const bil = await db`SELECT count(*)::int AS n FROM diag_tiket WHERE giliran_id = ${id}`;
+  if (((bil[0] as any).n as number) >= 80) return c.json({ ok: true });
+  await db`INSERT INTO diag_tiket (giliran_id, acara, butiran, ua) VALUES (${id}, ${acara}, ${butiran}, ${ua})`;
+  return c.json({ ok: true });
+});

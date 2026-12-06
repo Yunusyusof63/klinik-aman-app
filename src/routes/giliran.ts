@@ -312,6 +312,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         <div style="font-size:5rem;font-weight:800;line-height:1.1;">${opts.noGiliran}</div>
         <p style="margin:6px 0 22px;font-size:1.15rem;font-weight:700;">${t(lang, 'Sila masuk ke bilik rawatan sekarang.')}</p>
         <button type="button" id="btn-dengar-panggilan" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:800;background:#fff;color:#0f7a3d;">${t(lang, '🔊 Tekan untuk dengar')}</button>
+        <p style="margin:16px 0 0;font-size:.85rem;opacity:.9;">${t(lang, '📵 Tak dengar bunyi? Pada iPhone, matikan suis senyap di tepi telefon.')}</p>
         <button type="button" id="btn-tutup-panggilan" style="width:100%;margin-top:12px;border:2px solid rgba(255,255,255,.7);border-radius:14px;padding:14px;font-size:1rem;background:transparent;color:#fff;">${t(lang, 'Tutup')}</button>
       </div>
     </div>
@@ -462,6 +463,57 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       var overlayEl = document.getElementById('overlay-dipanggil');
       var judulAsal = document.title;
 
+      // Laporan diagnostik ringkas ke pelayan (apa yang berlaku di telefon ini):
+      // supaya punca "senyap" dapat dilihat terus, bukan diteka.
+      function diag(e, d) {
+        try {
+          fetch('/giliran/status/' + id + '/diag', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ e: e, d: String(d == null ? '' : d) }), keepalive: true }).catch(function () {});
+        } catch (x) {}
+      }
+      diag('muat', 'standalone=' + (window.navigator.standalone ? 'ya' : 'tidak') + ' audioSession=' + (navigator.audioSession ? navigator.audioSession.type : 'tiada') + ' suara=' + ('speechSynthesis' in window) + ' wake=' + ('wakeLock' in navigator) + ' push=' + ('PushManager' in window) + ' notif=' + (window.Notification ? Notification.permission : 'tiada'));
+
+      // Loceng melalui elemen <audio> (bukan Web Audio): pada iPhone, Web Audio
+      // disenyapkan oleh suis senyap di tepi telefon, tetapi elemen <audio>
+      // tetap berbunyi. Fail WAV dijana terus di sini (tiada fail luar).
+      function janaWav(saat, kuat) {
+        var sr = 22050, n = Math.floor(sr * saat);
+        var buf = new ArrayBuffer(44 + n * 2), v = new DataView(buf);
+        function tulis(o, t) { for (var i = 0; i < t.length; i++) v.setUint8(o + i, t.charCodeAt(i)); }
+        tulis(0, 'RIFF'); v.setUint32(4, 36 + n * 2, true); tulis(8, 'WAVE'); tulis(12, 'fmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        tulis(36, 'data'); v.setUint32(40, n * 2, true);
+        for (var i = 0; i < n; i++) {
+          var t = i / sr, k = t % 0.55, f = (Math.floor(t / 0.55) % 2 === 0) ? 880 : 1175;
+          var env = k < 0.01 ? k / 0.01 : Math.exp(-(k - 0.01) * 5);
+          var x = kuat ? Math.sin(2 * Math.PI * f * t) * env * 0.85 : 0;
+          v.setInt16(44 + i * 2, Math.max(-1, Math.min(1, x)) * 32767, true);
+        }
+        return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      }
+      var urlLoceng = null, urlSenyap = null, elLoceng = null, loncengBuka = false;
+      function sediaLoceng() {
+        try {
+          if (!elLoceng) { elLoceng = new Audio(); elLoceng.preload = 'auto'; }
+          if (!urlLoceng) urlLoceng = janaWav(2.2, true);
+          if (!urlSenyap) urlSenyap = janaWav(0.15, false);
+        } catch (e) { elLoceng = null; }
+        return elLoceng;
+      }
+      function setAudioSession() { try { if (navigator.audioSession) navigator.audioSession.type = 'playback'; } catch (e) {} }
+      // Mesti dipanggil dalam gerak isyarat pengguna (sentuhan/ketukan).
+      function bukaKunciLoceng() {
+        setAudioSession();
+        if (loncengBuka || !sediaLoceng()) return;
+        try {
+          elLoceng.src = urlSenyap;
+          var p = elLoceng.play();
+          if (p && p.then) {
+            p.then(function () { loncengBuka = true; diag('kunci_loceng', 'ok'); }).catch(function (er) { diag('kunci_loceng', 'ralat ' + (er && er.name)); });
+          } else { loncengBuka = true; }
+        } catch (e) { diag('kunci_loceng', 'ralat ' + (e && e.name)); }
+      }
+
       // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
       // scan MyKad) — kebanyakan enjin suara anggap perkataan huruf besar
       // semua sebagai singkatan, lalu eja huruf-demi-huruf ("Y, U, N...")
@@ -514,7 +566,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       }
       if (lastStatus === 'selesai') paparBayaranJikaSelesai(null);
 
-      function bunyikanLoceng() {
+      function bunyiLocengWebAudio() {
         try {
           if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
           var kali = 0;
@@ -535,6 +587,26 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           }
           beep();
         } catch (e) {}
+      }
+
+      function bunyikanLoceng() {
+        var cuba = false;
+        try {
+          setAudioSession();
+          if (sediaLoceng()) {
+            elLoceng.src = urlLoceng;
+            elLoceng.currentTime = 0;
+            var p = elLoceng.play();
+            cuba = true;
+            if (p && p.then) {
+              p.then(function () { loncengBuka = true; diag('loceng', 'ok audio'); }).catch(function (er) {
+                diag('loceng', 'audio ralat ' + (er && er.name) + ' -> web audio');
+                bunyiLocengWebAudio();
+              });
+            }
+          }
+        } catch (e) { cuba = false; diag('loceng', 'pengecualian ' + (e && e.name)); }
+        if (!cuba) bunyiLocengWebAudio();
       }
 
       // Amaran awal (lagu dua-nada lembut, berbeza drpd bunyi panggilan
@@ -578,6 +650,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});
           if (suaraPilih) ucap.voice = suaraPilih;
           ucap.rate = 0.9;
+          ucap.onstart = function () { diag('suara_mula', ''); };
+          if (!bilaSiap) ucap.onerror = function (ev) { diag('suara_ralat', ev && ev.error); };
           if (bilaSiap) {
             var sudahPanggil = false;
             var panggilSekali = function () {
@@ -585,8 +659,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
               sudahPanggil = true;
               bilaSiap();
             };
-            ucap.onend = panggilSekali;
-            ucap.onerror = panggilSekali;
+            ucap.onend = function () { diag('suara_tamat', ''); panggilSekali(); };
+            ucap.onerror = function (ev) { diag('suara_ralat', ev && ev.error); panggilSekali(); };
             // Jaring keselamatan — sesetengah pelayar kadang tak panggil
             // onend/onerror, jadi pastikan ulangan tetap jadi lepas 8 saat
             // walaupun begitu.
@@ -612,6 +686,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       // kunci bunyi dan terus menyebut nombor, jadi pesakit tetap dapat tahu
       // walaupun belum pernah tekan "Sahkan No Giliran".
       function paparPanggilan() {
+        diag('overlay', 'hidden=' + document.hidden + ' vis=' + document.visibilityState);
         try { document.title = '🔔 ' + ${JSON.stringify(t(lang, 'ANDA DIPANGGIL'))} + ' - ' + noSendiri; } catch (e) {}
         try { if (navigator.vibrate) navigator.vibrate([500, 250, 500, 250, 500]); } catch (e) {}
         if (overlayEl) overlayEl.style.display = '';
@@ -620,10 +695,12 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         if (overlayEl) overlayEl.style.display = 'none';
         try { document.title = judulAsal; } catch (e) {}
       }
-      function bukaKunciBunyi() {
+      function bukaKunciBunyi(sertaiLoceng) {
+        if (sertaiLoceng !== false) bukaKunciLoceng();
         try {
           if (!audioCtx) audioCtx = new (window.AudioContext || window.webkitAudioContext)();
           if (audioCtx.state === 'suspended') audioCtx.resume();
+          diag('kunci', 'ctx=' + audioCtx.state);
         } catch (e) {}
         try {
           var senyap = new SpeechSynthesisUtterance(' ');
@@ -644,7 +721,8 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       })();
       if (overlayEl) {
         document.getElementById('btn-dengar-panggilan').addEventListener('click', function () {
-          bukaKunciBunyi();
+          diag('ketuk_dengar', '');
+          bukaKunciBunyi(false);
           umumkanBunyiDipanggil();
         });
         document.getElementById('btn-tutup-panggilan').addEventListener('click', tutupPanggilan);
@@ -668,10 +746,13 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       }
 
       var cubaanLepasSelesai = 0;
+      var sudahLaporPoll = false;
       function kemaskini() {
         fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
           if (data.error) return;
+          if (!sudahLaporPoll) { sudahLaporPoll = true; diag('poll_ok', data.status + ' hidden=' + document.hidden); }
           if (data.status !== lastStatus) {
+            diag('status', lastStatus + '->' + data.status + ' hidden=' + document.hidden + ' vis=' + document.visibilityState);
             statusBadge.textContent = statusLabelMap[data.status] || data.status;
             statusBadge.className = 'badge badge-' + data.status;
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
@@ -760,6 +841,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         });
       }
       document.addEventListener('visibilitychange', function () {
+        diag('lihat', document.visibilityState);
         if (document.hidden) return;
         mintaWakeLock();
         if (umumTertunda) {
@@ -773,10 +855,12 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       try { if (lastStatus !== 'selesai') localStorage.setItem('giliranAktif', JSON.stringify({ id: id, t: Date.now() })); } catch (e) {}
 
       function aktifkanBunyi(papar) {
+        if (papar) bukaKunciLoceng();
         try {
           audioCtx = new (window.AudioContext || window.webkitAudioContext)();
           if (audioCtx.state === 'suspended') audioCtx.resume();
         } catch (e) {}
+        diag(papar ? 'sahkan' : 'auto_aktif', 'ctx=' + (audioCtx ? audioCtx.state : 'tiada'));
         try {
           var ujian = new SpeechSynthesisUtterance(' ');
           ujian.volume = 0;

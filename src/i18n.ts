@@ -274,6 +274,7 @@ const KAMUS: Record<string, string> = {
   "Nombor giliran anda": "Your queue number",
   "Sila masuk ke bilik rawatan sekarang.": "Please enter the treatment room now.",
   "🔊 Tekan untuk dengar": "🔊 Tap to listen",
+  "📵 Tak dengar bunyi? Pada iPhone, matikan suis senyap di tepi telefon.": "📵 Can't hear anything? On iPhone, turn off the silent switch on the side of the phone.",
   "✈️ Terima Mesej di Telegram": "✈️ Get Messages on Telegram",
   "✅ Notifikasi telefon dihidupkan.": "✅ Phone notifications are on.",
   "✅ Telegram disambung.": "✅ Telegram connected.",
