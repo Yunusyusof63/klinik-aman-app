@@ -7,6 +7,7 @@ import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { hantarPanggilan, telegramApi } from '../notif';
+import { PILIHAN_UJI, TEKS_UJI, janaSuara } from '../suara_tts';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -485,6 +486,56 @@ adminRoute.get('/admin', async (c) => {
     </nav>
   `;
   return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+// Halaman ujian sementara: dengar beberapa suara perempuan Melayu sebelum pilih satu.
+adminRoute.get('/admin/suara-uji', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const butang = PILIHAN_UJI.map((p) => `<div class="card" style="margin:10px 0;"><b>${escapeHtml(p.label)}</b><br/><button class="btn" data-id="${escapeHtml(p.id)}" style="margin-top:8px;width:100%;">▶ Dengar</button><div class="muted" id="st-${escapeHtml(p.id)}" style="margin-top:6px;font-size:.85rem;"></div></div>`).join('');
+  const body = `
+    <p class="muted">Ayat ujian: <b>${escapeHtml(TEKS_UJI)}</b><br/>Tekan Dengar pada setiap suara dan pilih yang paling sedap & jelas. Setiap tekan guna kredit AI yang sangat kecil.</p>
+    ${butang}
+    <audio id="pemain" controls style="width:100%;margin-top:10px;"></audio>
+    <script>
+    (function () {
+      var pemain = document.getElementById('pemain');
+      document.querySelectorAll('button[data-id]').forEach(function (b) {
+        b.addEventListener('click', function () {
+          var id = b.getAttribute('data-id'), st = document.getElementById('st-' + id);
+          st.textContent = 'Menjana suara… (beberapa saat)'; b.disabled = true;
+          fetch('/admin/suara-uji/jana', { method: 'POST', headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ id: id }) })
+            .then(function (r) { return r.json(); })
+            .then(function (d) {
+              b.disabled = false;
+              if (!d.ok) { st.textContent = '❌ ' + d.mesej; return; }
+              st.textContent = '✅ Dimainkan';
+              pemain.src = d.url; pemain.play().catch(function () { st.textContent = '✅ Siap — tekan butang main di bawah'; });
+            })
+            .catch(function (e) { b.disabled = false; st.textContent = '❌ ' + e.message; });
+        });
+      });
+    })();
+    </script>
+    <p class="top-link" style="text-align:center;"><a href="/admin">Kembali</a></p>`;
+  return c.html(page({ title: 'Ujian Suara', appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/suara-uji/jana', async (c) => {
+  const db = sql(c.env);
+  let id = '';
+  try { id = String(((await c.req.json()) as any)?.id || ''); } catch {}
+  const p = PILIHAN_UJI.find((x) => x.id === id);
+  if (!p) return c.json({ ok: false, mesej: 'Pilihan tidak sah' }, 400);
+  try {
+    const url = await janaSuara(c.env, p, TEKS_UJI);
+    await db`INSERT INTO suara_log (pilihan, ok, mesej) VALUES (${id}, true, ${url.slice(0, 300)})`;
+    return c.json({ ok: true, url });
+  } catch (e: any) {
+    const mesej = String(e?.message || e).slice(0, 500);
+    await db`INSERT INTO suara_log (pilihan, ok, mesej) VALUES (${id}, false, ${mesej})`;
+    return c.json({ ok: false, mesej: mesej.slice(0, 200) });
+  }
 });
 
 adminRoute.post('/admin/panggil/:id', async (c) => {
