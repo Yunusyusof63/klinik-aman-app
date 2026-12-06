@@ -146,6 +146,23 @@ giliranRoute.get('/giliran', async (c) => {
       </div>
     </div>
     ${banerDoktorTiadaHtml(tetapan, lang)}
+    <div id="giliran-aktif" class="card" style="display:none;text-align:center;border:2px solid var(--gold);">
+      <p style="margin:0 0 8px;font-weight:700;">${t(lang, 'Anda masih ada giliran aktif.')}</p>
+      <a id="giliran-aktif-pautan" class="btn" href="#" style="display:block;">${t(lang, 'Buka semula giliran saya')}</a>
+    </div>
+    <script>
+    (function () {
+      try {
+        var d = JSON.parse(localStorage.getItem('giliranAktif') || 'null');
+        if (!d || !d.id || String(parseInt(d.id, 10)) !== String(d.id) || Date.now() - d.t > 12 * 3600 * 1000) { localStorage.removeItem('giliranAktif'); return; }
+        fetch('/giliran/status/' + d.id + '/json').then(function (r) { return r.ok ? r.json() : null; }).then(function (j) {
+          if (!j || j.status === 'selesai') { localStorage.removeItem('giliranAktif'); return; }
+          document.getElementById('giliran-aktif-pautan').href = '/giliran/status/' + d.id;
+          document.getElementById('giliran-aktif').style.display = '';
+        }).catch(function () {});
+      } catch (e) {}
+    })();
+    </script>
     <p class="muted" style="text-align:center;">${t(lang, 'Dah pernah daftar? Guna ')}<b>${t(lang, 'pautan peribadi')}</b>${t(lang, ' yang diberi masa daftar dulu — tak payah isi borang ini lagi.')}</p>
     <div class="card">
       <h2>${t(lang, 'Pendaftaran Pantas — Scan IC')}</h2>
@@ -288,6 +305,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
     </div>
     <p class="muted" id="status-bunyi" style="text-align:center;margin-top:10px;"></p>
     <p id="amaran-awal" style="text-align:center;margin-top:8px;display:none;color:var(--gold);font-weight:700;"></p>
+    <p id="wl-info" class="muted" style="text-align:center;margin-top:6px;font-size:13px;display:none;"></p>
     ${adaQr ? `
     <div class="card" id="kad-bayaran" style="text-align:center;display:none;">
       <h2 style="margin-top:0;">${t(lang, 'Bayaran')}</h2>
@@ -598,6 +616,9 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             }
           }
           if (data.status === 'selesai') {
+            lepasWakeLock();
+            wlPapar('');
+            try { localStorage.removeItem('giliranAktif'); } catch (e) {}
             paparBayaranJikaSelesai(data.jumlah_rm);
             cubaanLepasSelesai++;
             // Staff mungkin rekod bayaran sekejap lepas tandakan selesai —
@@ -610,6 +631,64 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           }
         }).catch(function () {});
       }
+
+      // Kekalkan skrin menyala (maks. 60 minit) supaya telefon tak tidur dan
+      // pesakit tak terlepas panggilan. Pelayar lepaskan kunci ini sendiri bila
+      // skrin ditutup atau tab disembunyi — dipohon semula bila skrin kembali.
+      var WL_MAKS_MS = 60 * 60 * 1000;
+      var WL_T = {
+        aktif: ${JSON.stringify(t(lang, '🔆 Skrin akan kekal menyala sehingga 1 jam supaya anda tak terlepas panggilan.'))},
+        tiada: ${JSON.stringify(t(lang, '⚠️ Telefon ini tak dapat kekalkan skrin menyala. Jangan kunci telefon, atau hidupkan notifikasi telefon di bawah.'))},
+        tamat: ${JSON.stringify(t(lang, '⏱️ Skrin menyala 1 jam sudah tamat.'))},
+        sambung: ${JSON.stringify(t(lang, 'Sambung 1 jam lagi'))}
+      };
+      var wlKunci = null, wlMula = 0, wlTimer = null, wlTamat = false;
+      var wlInfo = document.getElementById('wl-info');
+      function wlPapar(html) {
+        if (!wlInfo) return;
+        wlInfo.style.display = html ? '' : 'none';
+        wlInfo.innerHTML = html || '';
+      }
+      function mintaWakeLock() {
+        if (!wlMula || wlTamat || lastStatus === 'selesai') return;
+        if (!('wakeLock' in navigator)) { wlPapar(WL_T.tiada); return; }
+        if (wlKunci && wlKunci.released) wlKunci = null;
+        if (document.hidden || wlKunci) return;
+        navigator.wakeLock.request('screen').then(function (kunci) {
+          wlKunci = kunci;
+          kunci.addEventListener('release', function () { if (wlKunci === kunci) wlKunci = null; });
+          wlPapar(WL_T.aktif);
+        }).catch(function () { wlPapar(WL_T.tiada); });
+      }
+      function lepasWakeLock() {
+        if (wlTimer) { clearTimeout(wlTimer); wlTimer = null; }
+        if (wlKunci) { try { wlKunci.release(); } catch (e) {} wlKunci = null; }
+      }
+      function tamatWakeLock() {
+        wlTamat = true;
+        lepasWakeLock();
+        wlPapar(WL_T.tamat + ' <button type="button" id="wl-sambung" style="margin-top:6px;">' + WL_T.sambung + '</button>');
+      }
+      function mulaWakeLock() {
+        if (!wlMula) {
+          wlMula = Date.now();
+          wlTimer = setTimeout(tamatWakeLock, WL_MAKS_MS);
+        }
+        mintaWakeLock();
+      }
+      if (wlInfo) {
+        wlInfo.addEventListener('click', function (e) {
+          if (e.target && e.target.id === 'wl-sambung') { wlTamat = false; wlMula = 0; mulaWakeLock(); }
+        });
+      }
+      document.addEventListener('visibilitychange', function () {
+        if (document.hidden) return;
+        mintaWakeLock();
+        // Timer dilambatkan/dihentikan semasa skrin tutup — kejar status terkini serta-merta.
+        if (intervalId) kemaskini();
+      });
+      // Ingat giliran aktif pada telefon ini supaya boleh dibuka semula jika tab tertutup.
+      try { if (lastStatus !== 'selesai') localStorage.setItem('giliranAktif', JSON.stringify({ id: id, t: Date.now() })); } catch (e) {}
 
       function aktifkanBunyi(papar) {
         try {
@@ -627,6 +706,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           btnAktif.disabled = true;
           btnAktif.style.opacity = '0.6';
         }
+        mulaWakeLock();
         if (intervalId) clearInterval(intervalId);
         kemaskini();
         intervalId = setInterval(kemaskini, 5000);
