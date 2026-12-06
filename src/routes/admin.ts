@@ -214,8 +214,8 @@ adminRoute.get('/admin', async (c) => {
   const teksSuaraPanggil = (r: any): string => {
     const nama = String(r.nama || '').toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_m: string, sep: string, h: string) => sep + h.toUpperCase());
     return lang === 'en'
-      ? `${nama}, number ${r.no_giliran}, please enter the treatment room.`
-      : `${nama}, nombor ${r.no_giliran}, sila masuk bilik rawatan.`;
+      ? `Number ${r.no_giliran}, ${nama}.`
+      : `Nombor ${r.no_giliran}, ${nama}.`;
   };
   const waAttr = (r: any): string => {
     const u = pautanWaPanggil(r);
@@ -405,7 +405,7 @@ adminRoute.get('/admin', async (c) => {
     // Suara dahulu, WhatsApp selepas suara habis: bila WhatsApp ke depan, Chrome
     // pergi ke latar dan suara halaman disenyapkan. window.open mesti dalam
     // ~5 saat dari tekanan (gerak isyarat pengguna) supaya tak disekat, jadi
-    // ada jaring keselamatan 4.5 saat.
+    // ada jaring keselamatan 3 saat.
     (function () {
       var kotak = document.getElementById('suaraPanggil');
       function suaraHidup() { try { return localStorage.getItem('suaraPanggil') !== '0'; } catch (e) { return true; } }
@@ -421,6 +421,16 @@ adminRoute.get('/admin', async (c) => {
         } catch (e) {}
         return null;
       }
+      // Kembali dari WhatsApp (telefon): muat semula dashboard supaya status terkini.
+      function segarBilaBalik() {
+        try { if (sessionStorage.getItem('waBuka') === '1') { sessionStorage.removeItem('waBuka'); location.replace('/admin'); } } catch (e) {}
+      }
+      try {
+        var jenisNav = (performance.getEntriesByType('navigation')[0] || {}).type;
+        if (jenisNav === 'back_forward') segarBilaBalik(); else sessionStorage.removeItem('waBuka');
+      } catch (e) {}
+      document.addEventListener('visibilitychange', function () { if (!document.hidden) segarBilaBalik(); });
+      window.addEventListener('pageshow', function (e) { if (e.persisted) segarBilaBalik(); });
       document.addEventListener('submit', function (e) {
         var f = e.target;
         if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
@@ -431,9 +441,18 @@ adminRoute.get('/admin', async (c) => {
         var id = f.getAttribute('data-id'), wa = f.getAttribute('data-wa');
         var teks = f.getAttribute('data-suara') || '', kod = f.getAttribute('data-lang') || 'ms-MY';
         var w = null, fetchSiap = false, waSiap = false, sudahBuka = false;
+        // Telefon: window.open selepas suara kerap DISEKAT pelayar (gerak isyarat
+        // ~5 saat sudah hampir tamat). Navigasi tab yang sama tak disekat dan
+        // Android terus buka aplikasi WhatsApp. Komputer: tab baharu seperti biasa.
+        var telefon = (navigator.maxTouchPoints > 0) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
         function muatSemula() { if (fetchSiap && waSiap) location.replace(w ? '/admin' : '/admin?wa=' + encodeURIComponent(id)); }
         function bukaWa() {
           if (sudahBuka) return; sudahBuka = true;
+          if (telefon) {
+            try { sessionStorage.setItem('waBuka', '1'); } catch (err) {}
+            location.href = wa;
+            return;
+          }
           try { w = window.open(wa, '_blank'); } catch (err) {}
           waSiap = true; muatSemula();
         }
@@ -449,7 +468,7 @@ adminRoute.get('/admin', async (c) => {
             u.onend = bukaWa; u.onerror = bukaWa;
             window.speechSynthesis.cancel();
             window.speechSynthesis.speak(u);
-            setTimeout(bukaWa, 4500);
+            setTimeout(bukaWa, 3000);
             return;
           } catch (err) {}
         }
