@@ -27,6 +27,17 @@ function extractJson(text: unknown): any {
   }
 }
 
+// Format 6-2-4, 6 digit pertama mesti tarikh lahir YYMMDD yang munasabah
+// (bulan 01-12, hari 01-31). Jangan sekali-kali letak nombor K/P sebenar
+// sebagai contoh dalam arahan di atas: model akan salin contoh itu bila gambar
+// kabur, lalu pesakit lain dapat K/P yang bukan milik mereka.
+export function noKpOcrBolehDipercayai(noKp: string): boolean {
+  if (!/^\d{6}-\d{2}-\d{4}$/.test(noKp)) return false;
+  const bulan = Number(noKp.slice(2, 4));
+  const hari = Number(noKp.slice(4, 6));
+  return bulan >= 1 && bulan <= 12 && hari >= 1 && hari <= 31;
+}
+
 /**
  * sisi: 'depan' extracts nama + no_kp + alamat (MyKad terkini cetak alamat di muka depan sekali).
  *       'belakang' kekal disokong untuk MyKad versi lama yang cetak alamat di belakang.
@@ -38,12 +49,12 @@ export async function ocrMyKad(env: Env, imageBuf: ArrayBuffer, mimeType: string
   const instruksi =
     sisi === 'depan'
       ? `Ini ialah gambar bahagian DEPAN kad pengenalan (MyKad) Malaysia. Susunan teks pada kad biasanya begini, dari atas ke bawah:
-1. Nombor kad pengenalan (12 digit dengan sengkang, cth. 630523-10-6717)
+1. Nombor kad pengenalan (12 digit dengan sengkang, format NNNNNN-NN-NNNN di mana N ialah digit sebenar yang tercetak pada kad)
 2. NAMA PENUH individu (baris sendiri, biasanya huruf besar, DI BAWAH nombor kad pengenalan dan DI ATAS alamat)
 3. Alamat (beberapa baris)
 4. Di sebelah gambar/foto: perkataan seperti "WARGANEGARA", "ISLAM"/agama lain, "LELAKI"/"PEREMPUAN" — ini BUKAN nama, JANGAN jadikan medan "nama".
 
-PENTING untuk no_kp: nombor kad pengenalan MESTI tepat 12 digit dalam format 6-2-4 (cth. 630523-10-6717). JANGAN pulangkan hanya sebahagian nombor (cth. hanya 2 digit + 4 digit terakhir) — kalau kamu tidak pasti/tidak dapat baca KESEMUA 12 digit dengan jelas, pulangkan rentetan kosong "" untuk medan no_kp, JANGAN cuba teka atau pulangkan nombor tidak lengkap.
+PENTING untuk no_kp: nombor kad pengenalan MESTI tepat 12 digit dalam format 6-2-4 (NNNNNN-NN-NNNN). Salin HANYA digit yang benar-benar nampak pada gambar ini. JANGAN pulangkan nombor contoh, nombor rekaan atau hanya sebahagian nombor — kalau kamu tidak pasti/tidak dapat baca KESEMUA 12 digit dengan jelas, pulangkan rentetan kosong "" untuk medan no_kp.
 
 Baca teks pada kad dan kembalikan HANYA JSON tanpa apa-apa teks lain, dalam format ini:
 {"nama": "<nama penuh individu sahaja, TANPA perkataan warganegara/agama/jantina>", "no_kp": "<mesti 12 digit penuh format 6-2-4 dengan sengkang, atau rentetan kosong jika tidak pasti>", "alamat": "<alamat penuh jika tercetak pada kad, gabungkan semua baris alamat dengan koma>"}
@@ -78,14 +89,14 @@ Jika alamat tidak dapat dibaca dengan jelas, biarkan nilai itu sebagai rentetan 
     if (typeof parsed.nama === 'string') out.nama = parsed.nama.trim();
     if (typeof parsed.alamat === 'string') out.alamat = parsed.alamat.trim();
     if (typeof parsed.no_kp === 'string') {
-      // Nombor KP Malaysia sah MESTI format 6-2-4 digit (cth. 630523-10-6717).
+      // Nombor KP Malaysia sah MESTI format 6-2-4 digit (NNNNNN-NN-NNNN).
       // Model vision kadangkala hanya baca sebahagian (cth. gambar kabur/silau),
       // menghasilkan rentetan pendek yang tak lengkap (cth. "10-6717"). Papar
       // nombor separa/salah lebih bahaya daripada kosong, jadi kalau format tak
       // sah, biarkan kosong supaya pengguna nampak jelas perlu isi/semak manual
       // dari kad sebenar, bukan simpan/papar nombor IC yang silap.
       const bersih = parsed.no_kp.trim().replace(/\s+/g, '');
-      out.no_kp = /^\d{6}-\d{2}-\d{4}$/.test(bersih) ? bersih : '';
+      out.no_kp = noKpOcrBolehDipercayai(bersih) ? bersih : '';
     }
   }
   // Jika tiada medan berjaya diisi (cth. gambar kabur), sertakan respons mentah untuk bantu diagnosis.
