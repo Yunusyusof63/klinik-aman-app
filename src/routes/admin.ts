@@ -184,7 +184,7 @@ adminRoute.get('/admin', async (c) => {
     pilihanDijangkaMinit = PILIHAN_JANGKAAN.reduce((a, b) => (Math.abs(b - baki) < Math.abs(a - baki) ? b : a));
   }
   const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
-  const dipanggil = await db`SELECT id, no_giliran, nama FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const dipanggil = await db`SELECT id, no_giliran, nama, no_telefon FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
   const pesakitHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
   const selesaiHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
@@ -205,12 +205,32 @@ adminRoute.get('/admin', async (c) => {
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
 
+  // Pautan WhatsApp "giliran anda sekarang" — buka WhatsApp dengan mesej siap
+  // ditaip ke nombor pesakit; staff hanya tekan Hantar (WhatsApp tak benarkan
+  // hantar tanpa sentuhan staff kecuali guna API berbayar).
+  const pautanWaPanggil = (r: any): string => {
+    if (!r || !r.no_telefon) return '';
+    const mesej = `Salam ${r.nama}, giliran anda sekarang (No. ${r.no_giliran}) di ${tetapan.nama_klinik}. Sila masuk. / Your turn is now (No. ${r.no_giliran}) at ${tetapan.nama_klinik}. Please come in.`;
+    return `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
+  };
+  const waIdQuery = Number(c.req.query('wa'));
+  let bannerWa = '';
+  if (Number.isInteger(waIdQuery) && waIdQuery > 0 && sedang && Number(sedang.id) === waIdQuery && sedang.no_telefon) {
+    bannerWa = `
+    <div class="wa-banner">
+      <div><b>#${sedang.no_giliran} ${escapeHtml(sedang.nama)}</b> ${t(lang, 'sudah dipanggil.')}</div>
+      <a class="wa-banner-btn" href="${pautanWaPanggil(sedang)}" target="_blank" rel="noopener">${t(lang, '💬 Hantar WhatsApp: Giliran Anda Sekarang')}</a>
+      <a class="wa-banner-tutup" href="/admin">${t(lang, 'Tutup')}</a>
+    </div>`;
+  }
+
   const sedangBody = sedang ? `
     <div class="queue-number">${sedang.no_giliran}</div>
     <p class="muted" style="text-align:center;">${escapeHtml(sedang.nama)}</p>
     <div class="actions">
       <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
-      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${JSON.stringify(t(lang, 'Tunda '))} + ${JSON.stringify(sedang.nama)} + ${JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.'))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
+      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(sedang.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
+      ${sedang.no_telefon ? `<a class="btn" style="background:#25D366;color:#fff;border:none;" href="${pautanWaPanggil(sedang)}" target="_blank" rel="noopener">${t(lang, '💬 Hantar WhatsApp: Giliran Anda Sekarang')}</a>` : ''}
       <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Rekod Bayaran / Resit')}</a>
       <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">${t(lang, 'Jana Sijil Cuti Sakit')}</a>
       <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">${t(lang, 'Rekod Perubatan')}</a>
@@ -262,6 +282,8 @@ adminRoute.get('/admin', async (c) => {
       </div>
     </div>
 
+    <style>.wa-banner{margin:10px 0;padding:12px;border-radius:12px;background:#E8F8EE;border:1px solid #25D366;display:flex;flex-direction:column;gap:8px;text-align:center}.wa-banner-btn{display:block;background:#25D366;color:#fff;font-weight:700;padding:14px;border-radius:10px;text-decoration:none;font-size:16px}.wa-banner-tutup{font-size:13px;color:#555}</style>
+    ${bannerWa}
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
@@ -380,7 +402,7 @@ adminRoute.post('/admin/panggil/:id', async (c) => {
   // tiket sudah ditutup). Di belakang tabir supaya admin tak perlu menunggu.
   const urlPanggil = new URL(c.req.url);
   c.executionCtx.waitUntil(hantarPanggilan(c.env, id, `${urlPanggil.protocol}//${urlPanggil.host}`).catch(() => {}));
-  return c.redirect('/admin');
+  return c.redirect(`/admin?wa=${encodeURIComponent(String(id))}`);
 });
 
 adminRoute.post('/admin/selesai/:id', async (c) => {
