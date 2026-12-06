@@ -263,6 +263,7 @@ const KAMUS: Record<string, string> = {
   "sudah dipanggil.": "has been called.",
   "💬 Hantar WhatsApp: Giliran Anda Sekarang": "💬 Send WhatsApp: It's Your Turn Now",
   "Tutup": "Close",
+  "🔊 Sebut nama dahulu, kemudian buka WhatsApp": "🔊 Announce the name first, then open WhatsApp",
   "🔆 Skrin akan kekal menyala sehingga 1 jam supaya anda tak terlepas panggilan.": "🔆 Your screen will stay on for up to 1 hour so you don't miss your call.",
   "⚠️ Telefon ini tak dapat kekalkan skrin menyala. Jangan kunci telefon, atau hidupkan notifikasi telefon di bawah.": "⚠️ This phone can't keep the screen on. Don't lock your phone, or turn on phone notifications below.",
   "⏱️ Skrin menyala 1 jam sudah tamat.": "⏱️ The 1-hour screen-on period has ended.",

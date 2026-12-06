@@ -407,6 +407,15 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         kemasButang();
       }
       mula();
+      // Dipanggil dari butang "Sahkan No Giliran" / "Sila Dapatkan No Giliran":
+      // satu tekanan = aktifkan bunyi + minta kebenaran notifikasi telefon, supaya
+      // pesakit tak terlepas panggilan bila skrin dikunci. Hanya jika butang
+      // notifikasi sedang dipaparkan (belum dibenarkan/disekat).
+      window.__hidupkanNotifBilaSahkan = function () {
+        try {
+          if (btnPush.style.display !== 'none' && sokongPush && !iosBelumPasang && Notification.permission === 'default') btnPush.click();
+        } catch (e) {}
+      };
       // Selepas pesakit tekan Start di Telegram dan kembali ke skrin ini.
       document.addEventListener('visibilitychange', function () {
         if (document.hidden || tgAktif) return;
@@ -729,6 +738,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         // & status disembunyikan dahulu; pesakit kena tekan "Sila Dapatkan No
         // Giliran" dulu baru nombor keluar & bunyi diaktifkan sekali gus.
         btnDapatkan.addEventListener('click', function () {
+          if (window.__hidupkanNotifBilaSahkan) window.__hidupkanNotifBilaSahkan();
           var sudahDipanggil = lastStatus === 'dipanggil';
           btnDapatkan.style.display = 'none';
           kontenGiliran.style.display = '';
@@ -747,7 +757,10 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         // daftar), dan tap itu sekali gus pastikan bunyi aktif walaupun pada
         // pelayar yang sekat bunyi automatik (cth. Safari iPhone).
         aktifkanBunyi(false);
-        btnAktif.addEventListener('click', function () { aktifkanBunyi(true); });
+        btnAktif.addEventListener('click', function () {
+          if (window.__hidupkanNotifBilaSahkan) window.__hidupkanNotifBilaSahkan();
+          aktifkanBunyi(true);
+        });
       }
     })();
     </script>

@@ -208,9 +208,18 @@ adminRoute.get('/admin', async (c) => {
   };
   // Atribut pada borang Panggil: skrip di bawah buka WhatsApp serentak dengan
   // memanggil pesakit, jadi staff cuma tekan SEKALI.
+  // Teks suara dituturkan oleh telefon/komputer staff SEBELUM WhatsApp dibuka
+  // (WhatsApp ke depan = pelayar ke latar = suara halaman disenyapkan, jadi
+  // suara mesti habis dahulu). Sama bunyi dengan suara pada skrin tiket pesakit.
+  const teksSuaraPanggil = (r: any): string => {
+    const nama = String(r.nama || '').toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_m: string, sep: string, h: string) => sep + h.toUpperCase());
+    return lang === 'en'
+      ? `${nama}, number ${r.no_giliran}, please enter the treatment room.`
+      : `${nama}, nombor ${r.no_giliran}, sila masuk bilik rawatan.`;
+  };
   const waAttr = (r: any): string => {
     const u = pautanWaPanggil(r);
-    return u ? ` data-wa="${escapeHtml(u)}" data-id="${escapeHtml(r.id)}"` : '';
+    return u ? ` data-wa="${escapeHtml(u)}" data-id="${escapeHtml(r.id)}" data-suara="${escapeHtml(teksSuaraPanggil(r))}" data-lang="${lang === 'en' ? 'en-US' : 'ms-MY'}"` : '';
   };
 
   const senarai = menunggu.map((r: any) => `
@@ -291,6 +300,7 @@ adminRoute.get('/admin', async (c) => {
 
     <style>.wa-banner{margin:10px 0;padding:12px;border-radius:12px;background:#E8F8EE;border:1px solid #25D366;display:flex;flex-direction:column;gap:8px;text-align:center}.wa-banner-btn{display:block;background:#25D366;color:#fff;font-weight:700;padding:14px;border-radius:10px;text-decoration:none;font-size:16px}.wa-banner-tutup{font-size:13px;color:#555}</style>
     ${bannerWa}
+    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" checked style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama dahulu, kemudian buka WhatsApp')}</label>
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
@@ -391,22 +401,61 @@ adminRoute.get('/admin', async (c) => {
     </div>
 
     <script>
-    // Satu tekanan Panggil = panggil pesakit + buka WhatsApp dengan mesej siap.
-    // window.open mesti dipanggil serta-merta (dalam tekanan yang sama) supaya
-    // tak disekat pelayar; panggilan ke pelayan dihantar serentak (keepalive).
-    document.addEventListener('submit', function (e) {
-      var f = e.target;
-      if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
-      e.preventDefault();
-      if (f.getAttribute('data-hantar')) return;
-      f.setAttribute('data-hantar', '1');
-      var btn = f.querySelector('button'); if (btn) btn.disabled = true;
-      var w = null;
-      try { w = window.open(f.getAttribute('data-wa'), '_blank'); } catch (err) {}
-      var id = f.getAttribute('data-id');
-      function siap() { location.replace(w ? '/admin' : '/admin?wa=' + encodeURIComponent(id)); }
-      fetch(f.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(siap, siap);
-    });
+    // Satu tekanan Panggil = panggil pesakit + sebut nama (suara) + buka WhatsApp.
+    // Suara dahulu, WhatsApp selepas suara habis: bila WhatsApp ke depan, Chrome
+    // pergi ke latar dan suara halaman disenyapkan. window.open mesti dalam
+    // ~5 saat dari tekanan (gerak isyarat pengguna) supaya tak disekat, jadi
+    // ada jaring keselamatan 4.5 saat.
+    (function () {
+      var kotak = document.getElementById('suaraPanggil');
+      function suaraHidup() { try { return localStorage.getItem('suaraPanggil') !== '0'; } catch (e) { return true; } }
+      if (kotak) {
+        kotak.checked = suaraHidup();
+        kotak.addEventListener('change', function () { try { localStorage.setItem('suaraPanggil', kotak.checked ? '1' : '0'); } catch (e) {} });
+      }
+      function pilihSuara(kod) {
+        try {
+          var senarai = window.speechSynthesis.getVoices() || [];
+          var cari = kod === 'en-US' ? ['en-us', 'en-gb', 'en'] : ['ms-my', 'ms', 'id-id', 'id'];
+          for (var i = 0; i < cari.length; i++) for (var j = 0; j < senarai.length; j++) if (senarai[j].lang && senarai[j].lang.toLowerCase().indexOf(cari[i]) === 0) return senarai[j];
+        } catch (e) {}
+        return null;
+      }
+      document.addEventListener('submit', function (e) {
+        var f = e.target;
+        if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
+        e.preventDefault();
+        if (f.getAttribute('data-hantar')) return;
+        f.setAttribute('data-hantar', '1');
+        var btn = f.querySelector('button'); if (btn) btn.disabled = true;
+        var id = f.getAttribute('data-id'), wa = f.getAttribute('data-wa');
+        var teks = f.getAttribute('data-suara') || '', kod = f.getAttribute('data-lang') || 'ms-MY';
+        var w = null, fetchSiap = false, waSiap = false, sudahBuka = false;
+        function muatSemula() { if (fetchSiap && waSiap) location.replace(w ? '/admin' : '/admin?wa=' + encodeURIComponent(id)); }
+        function bukaWa() {
+          if (sudahBuka) return; sudahBuka = true;
+          try { w = window.open(wa, '_blank'); } catch (err) {}
+          waSiap = true; muatSemula();
+        }
+        // 1) Hantar panggilan ke pelayan serta-merta (keepalive).
+        function fetchTamat() { fetchSiap = true; muatSemula(); }
+        fetch(f.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(fetchTamat, fetchTamat);
+        // 2) Suara dahulu, kemudian WhatsApp.
+        if (teks && suaraHidup() && 'speechSynthesis' in window) {
+          try {
+            var u = new SpeechSynthesisUtterance(teks);
+            u.lang = kod; u.rate = 0.9;
+            var v = pilihSuara(kod); if (v) u.voice = v;
+            u.onend = bukaWa; u.onerror = bukaWa;
+            window.speechSynthesis.cancel();
+            window.speechSynthesis.speak(u);
+            setTimeout(bukaWa, 4500);
+            return;
+          } catch (err) {}
+        }
+        bukaWa();
+      });
+    })();
     </script>
     <nav class="bottom-nav2">
       <a href="/admin" class="active">${ikon2.rumah}${t(lang, 'Utama')}</a>
