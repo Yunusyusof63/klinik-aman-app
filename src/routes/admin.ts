@@ -199,47 +199,24 @@ adminRoute.get('/admin', async (c) => {
   const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
   const stokRendah = await db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`;
 
-  // Pautan WhatsApp "giliran anda sekarang" — buka WhatsApp dengan mesej siap
-  // ditaip ke nombor pesakit; staff hanya tekan Hantar (WhatsApp tak benarkan
-  // hantar tanpa sentuhan staff kecuali guna API berbayar).
-  const pautanWaPanggil = (r: any): string => {
-    if (!r || !r.no_telefon) return '';
-    const mesej = `Salam ${r.nama}, giliran anda sekarang (No. ${r.no_giliran}) di ${tetapan.nama_klinik}. Sila masuk. / Your turn is now (No. ${r.no_giliran}) at ${tetapan.nama_klinik}. Please come in.`;
-    return `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
-  };
-  // Atribut pada borang Panggil: skrip di bawah buka WhatsApp serentak dengan
-  // memanggil pesakit, jadi staff cuma tekan SEKALI.
-  // Teks suara dituturkan oleh telefon/komputer staff SEBELUM WhatsApp dibuka
-  // (WhatsApp ke depan = pelayar ke latar = suara halaman disenyapkan, jadi
-  // suara mesti habis dahulu). Sama bunyi dengan suara pada skrin tiket pesakit.
+  // Teks suara pilihan: bila "Sebut nama" dihidupkan, telefon/komputer staff
+  // menyebut nombor & nama pesakit SEBELUM panggilan dihantar. Sama bunyi dengan
+  // suara pada skrin tiket pesakit.
   const teksSuaraPanggil = (r: any): string => {
     const nama = String(r.nama || '').toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_m: string, sep: string, h: string) => sep + h.toUpperCase());
     return lang === 'en'
       ? `Number ${r.no_giliran}, ${nama}.`
       : `Nombor ${r.no_giliran}, ${nama}.`;
   };
-  const waAttr = (r: any): string => {
-    const u = pautanWaPanggil(r);
-    return u ? ` data-wa="${escapeHtml(u)}" data-id="${escapeHtml(r.id)}" data-suara="${escapeHtml(teksSuaraPanggil(r))}" data-lang="${lang === 'en' ? 'en-US' : 'ms-MY'}"` : '';
-  };
+  const suaraAttr = (r: any): string =>
+    ` data-suara="${escapeHtml(teksSuaraPanggil(r))}" data-lang="${lang === 'en' ? 'en-US' : 'ms-MY'}"`;
 
   const senarai = menunggu.map((r: any) => `
     <div class="row">
       <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ` <span class="muted">(${t(lang, 'ditunda')})</span>` : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit}${t(lang, ' minit lagi)')}</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
-      <form method="post" action="/admin/panggil/${r.id}"${waAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>
+      <form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
-
-  const waIdQuery = Number(c.req.query('wa'));
-  let bannerWa = '';
-  if (Number.isInteger(waIdQuery) && waIdQuery > 0 && sedang && Number(sedang.id) === waIdQuery && sedang.no_telefon) {
-    bannerWa = `
-    <div class="wa-banner">
-      <div><b>#${sedang.no_giliran} ${escapeHtml(sedang.nama)}</b> ${t(lang, 'sudah dipanggil.')}</div>
-      <a class="wa-banner-btn" href="${pautanWaPanggil(sedang)}" target="_blank" rel="noopener">${t(lang, '💬 Hantar WhatsApp: Giliran Anda Sekarang')}</a>
-      <a class="wa-banner-tutup" href="/admin">${t(lang, 'Tutup')}</a>
-    </div>`;
-  }
 
   const sedangBody = sedang ? `
     <div class="queue-number">${sedang.no_giliran}</div>
@@ -247,7 +224,6 @@ adminRoute.get('/admin', async (c) => {
     <div class="actions">
       <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
       <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(sedang.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
-      ${sedang.no_telefon ? `<a class="btn" style="background:#25D366;color:#fff;border:none;" href="${pautanWaPanggil(sedang)}" target="_blank" rel="noopener">${t(lang, '💬 Hantar WhatsApp: Giliran Anda Sekarang')}</a>` : ''}
       <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Rekod Bayaran / Resit')}</a>
       <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">${t(lang, 'Jana Sijil Cuti Sakit')}</a>
       <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">${t(lang, 'Rekod Perubatan')}</a>
@@ -273,7 +249,7 @@ adminRoute.get('/admin', async (c) => {
       ${
         r.status === 'dipanggil'
           ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Selesai')}</button></form>`
-          : `<form method="post" action="/admin/panggil/${r.id}"${waAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>`
+          : `<form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>`
       }
     </div>`
         )
@@ -299,9 +275,7 @@ adminRoute.get('/admin', async (c) => {
       </div>
     </div>
 
-    <style>.wa-banner{margin:10px 0;padding:12px;border-radius:12px;background:#E8F8EE;border:1px solid #25D366;display:flex;flex-direction:column;gap:8px;text-align:center}.wa-banner-btn{display:block;background:#25D366;color:#fff;font-weight:700;padding:14px;border-radius:10px;text-decoration:none;font-size:16px}.wa-banner-tutup{font-size:13px;color:#555}</style>
-    ${bannerWa}
-    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama dahulu, kemudian buka WhatsApp')}</label>
+    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama pesakit sebelum panggil')}</label>
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
@@ -374,7 +348,7 @@ adminRoute.get('/admin', async (c) => {
       ${girlianRingkasHtml}
       ${
         panggilSeterusnyaId
-          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${waAttr(menunggu[0])}><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
+          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${suaraAttr(menunggu[0])}><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
           : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}${t(lang, 'Tiada Pesakit Menunggu')}</button>`
       }
     </div>
@@ -402,13 +376,10 @@ adminRoute.get('/admin', async (c) => {
     </div>
 
     <script>
-    // Satu tekanan Panggil, BERGILIR: (1) sebut nama (jika suara dihidupkan),
-    // (2) buka WhatsApp, (3) SELEPAS WhatsApp selesai (staff kembali ke halaman
-    // ini) barulah panggilan sebenar dihantar — status Dipanggil, iaitu loceng +
-    // suara pada tiket pesakit dan notifikasi. Sebelum ini semuanya berjalan
-    // serentak. Suara dahulu kerana bila WhatsApp ke depan, pelayar pergi ke latar
-    // dan suara halaman disenyapkan. window.open mesti dalam ~5 saat dari tekanan
-    // (gerak isyarat pengguna) supaya tak disekat, jadi ada jaring keselamatan 3 saat.
+    // Tekan Panggil: kalau "Sebut nama" dihidupkan, telefon/komputer staff menyebut
+    // nombor & nama dahulu, kemudian panggilan dihantar (status Dipanggil — loceng +
+    // suara pada tiket pesakit, serta notifikasi). Jaring keselamatan 3 saat supaya
+    // panggilan tak tertahan kalau suara tak jalan. Tiada WhatsApp dalam panggilan.
     (function () {
       var kotak = document.getElementById('suaraPanggil');
       function suaraHidup() { try { return localStorage.getItem('suaraPanggilV2') === '1'; } catch (e) { return false; } }
@@ -416,6 +387,8 @@ adminRoute.get('/admin', async (c) => {
         kotak.checked = suaraHidup();
         kotak.addEventListener('change', function () { try { localStorage.setItem('suaraPanggilV2', kotak.checked ? '1' : '0'); } catch (e) {} });
       }
+      // Buang sisa panggilan tertangguh daripada versi lama (tunggu WhatsApp).
+      try { sessionStorage.removeItem('panggilTertunda'); } catch (e) {}
       function pilihSuara(kod) {
         try {
           var senarai = window.speechSynthesis.getVoices() || [];
@@ -424,75 +397,33 @@ adminRoute.get('/admin', async (c) => {
         } catch (e) {}
         return null;
       }
-      // Panggilan yang menunggu WhatsApp selesai (disimpan dalam sessionStorage
-      // supaya selamat walaupun pelayar membuang/memuat semula tab semasa WhatsApp).
-      var KUNCI = 'panggilTertunda';
-      function bacaTertunda() { try { var s = sessionStorage.getItem(KUNCI); return s ? JSON.parse(s) : null; } catch (e) { return null; } }
-      function simpanTertunda(o) { try { sessionStorage.setItem(KUNCI, JSON.stringify(o)); } catch (e) {} }
-      var sedangSiap = false;
-      function siapkanPanggilan(ke) {
-        var p = bacaTertunda();
-        if (!p || sedangSiap) return;
-        try { sessionStorage.removeItem(KUNCI); } catch (e) {}
-        if (Date.now() - p.t > 30 * 60 * 1000) return;
-        sedangSiap = true;
-        var habis = function () { location.replace(typeof ke === 'string' ? ke : '/admin'); };
-        fetch(p.action, { method: 'POST', credentials: 'same-origin', keepalive: true, redirect: 'manual' }).then(habis, habis);
-      }
-      function tandaTersembunyi() { var p = bacaTertunda(); if (p && !p.sembunyi) { p.sembunyi = true; simpanTertunda(p); } }
-      // WhatsApp dianggap selesai bila halaman ini kelihatan semula SELEPAS pernah tersembunyi.
-      function bilaBalik() { var p = bacaTertunda(); if (p && p.sembunyi) siapkanPanggilan(); }
-      document.addEventListener('visibilitychange', function () { if (document.hidden) tandaTersembunyi(); else bilaBalik(); });
-      window.addEventListener('pagehide', tandaTersembunyi);
-      window.addEventListener('pageshow', bilaBalik);
-      bilaBalik();
       document.addEventListener('submit', function (e) {
         var f = e.target;
-        if (!f || !f.getAttribute || !f.getAttribute('data-wa')) return;
-        e.preventDefault();
-        if (f.getAttribute('data-hantar')) return;
+        if (!f || !f.getAttribute || !f.getAttribute('data-suara') || (f.action || '').indexOf('/admin/panggil/') === -1) return;
+        if (f.getAttribute('data-hantar')) { e.preventDefault(); return; }
         f.setAttribute('data-hantar', '1');
-        var btn = f.querySelector('button'); if (btn) btn.disabled = true;
-        var id = f.getAttribute('data-id'), wa = f.getAttribute('data-wa');
-        var teks = f.getAttribute('data-suara') || '', kod = f.getAttribute('data-lang') || 'ms-MY';
-        var sudahBuka = false;
-        // Telefon: window.open selepas suara kerap DISEKAT pelayar (gerak isyarat
-        // ~5 saat sudah hampir tamat). Navigasi tab yang sama tak disekat dan
-        // Android terus buka aplikasi WhatsApp. Komputer: tab baharu seperti biasa.
-        var telefon = (navigator.maxTouchPoints > 0) && /Android|iPhone|iPad|iPod/i.test(navigator.userAgent);
-        // Panggilan sebenar ditangguh sehingga WhatsApp selesai.
-        simpanTertunda({ id: id, action: f.action, t: Date.now(), sembunyi: false });
-        function bukaWa() {
-          if (sudahBuka) return; sudahBuka = true;
-          if (telefon) {
-            location.href = wa;
-          } else {
-            var w = null;
-            try { w = window.open(wa, '_blank'); } catch (err) {}
-            // Popup disekat: tiada WhatsApp untuk ditunggu — panggil terus dan papar
-            // bar WhatsApp sandaran (?wa=) supaya staff boleh tekan sendiri.
-            if (!w) { siapkanPanggilan('/admin?wa=' + encodeURIComponent(id)); return; }
-          }
-          // Jaring keselamatan: jika halaman ini tak pernah tersembunyi dalam 20 saat
-          // (WhatsApp dibuka di latar / disekat), teruskan panggilan; dan paling lama
-          // 2 minit supaya pesakit tak tertinggal tak dipanggil.
-          setTimeout(function () { var p = bacaTertunda(); if (p && !p.sembunyi) siapkanPanggilan(); }, 20000);
-          setTimeout(function () { siapkanPanggilan(); }, 120000);
+        var btn = f.querySelector('button');
+        if (!(suaraHidup() && 'speechSynthesis' in window)) {
+          // Hantar terus; butang dimatikan selepas borang bertolak supaya tak terhantar dua kali.
+          setTimeout(function () { if (btn) btn.disabled = true; }, 0);
+          return;
         }
-        // Suara dahulu, kemudian WhatsApp.
-        if (teks && suaraHidup() && 'speechSynthesis' in window) {
-          try {
-            var u = new SpeechSynthesisUtterance(teks);
-            u.lang = kod; u.rate = 0.9;
-            var v = pilihSuara(kod); if (v) u.voice = v;
-            u.onend = bukaWa; u.onerror = bukaWa;
-            window.speechSynthesis.cancel();
-            window.speechSynthesis.speak(u);
-            setTimeout(bukaWa, 3000);
-            return;
-          } catch (err) {}
-        }
-        bukaWa();
+        e.preventDefault();
+        if (btn) btn.disabled = true;
+        var terhantar = false;
+        function hantar() { if (terhantar) return; terhantar = true; f.submit(); }
+        try {
+          var u = new SpeechSynthesisUtterance(f.getAttribute('data-suara'));
+          var kod = f.getAttribute('data-lang') || 'ms-MY';
+          u.lang = kod; u.rate = 0.9;
+          var v = pilihSuara(kod); if (v) u.voice = v;
+          u.onend = hantar; u.onerror = hantar;
+          window.speechSynthesis.cancel();
+          window.speechSynthesis.speak(u);
+          setTimeout(hantar, 3000);
+          return;
+        } catch (err) {}
+        hantar();
       });
     })();
     </script>
@@ -580,7 +511,7 @@ adminRoute.post('/admin/panggil/:id', async (c) => {
   // tiket sudah ditutup). Di belakang tabir supaya admin tak perlu menunggu.
   const urlPanggil = new URL(c.req.url);
   c.executionCtx.waitUntil(hantarPanggilan(c.env, id, `${urlPanggil.protocol}//${urlPanggil.host}`).catch(() => {}));
-  return c.redirect(`/admin?wa=${encodeURIComponent(String(id))}`);
+  return c.redirect('/admin');
 });
 
 adminRoute.post('/admin/selesai/:id', async (c) => {
