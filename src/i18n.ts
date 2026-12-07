@@ -184,6 +184,11 @@ const KAMUS: Record<string, string> = {
   ' orang lagi dalam senarai menunggu': ' more in the waiting list',
   'Tekan butang di bawah untuk aktifkan bunyi & suara panggilan nombor.': 'Press the button below to enable sound & voice announcement of numbers.',
   'Aktifkan Bunyi': 'Enable Sound',
+  'Nombor': 'Number',
+  'Sila masuk bilik rawatan': 'Please enter the treatment room',
+  'Dipanggil tadi': 'Called earlier',
+  'Sambungan terputus — semak internet skrin ini': 'Connection lost — check this screen\'s internet',
+  '🔊 Aktifkan Bunyi': '🔊 Enable Sound',
   'Paparan Giliran': 'Queue Display',
   'Paparan Giliran (Skrin TV)': 'Queue Display (TV Screen)',
 
