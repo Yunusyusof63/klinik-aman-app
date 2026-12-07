@@ -68,6 +68,11 @@ async function scanIc(sisi, inputId, statusId) {
     document.getElementById('nama').value = '';
     document.getElementById('no_kp').value = '';
     document.getElementById('alamat').value = '';
+    // No. telefon yang DIISI AUTOMATIK oleh imbasan sebelum ini dikosongkan
+    // juga (supaya tak terlekat pada orang lain). Nombor yang ditaip sendiri
+    // oleh pesakit tak disentuh.
+    const elTel = document.getElementById('no_telefon');
+    if (elTel && elTel.dataset.auto === '1') { elTel.value = ''; elTel.dataset.auto = ''; }
     const dikesan = [];
     const tidakDikesan = [];
     const lblNama = ${JSON.stringify(t(lang, 'nama'))};
@@ -76,8 +81,11 @@ async function scanIc(sisi, inputId, statusId) {
     if (data.nama) { document.getElementById('nama').value = data.nama; dikesan.push(lblNama); } else { tidakDikesan.push(lblNama); }
     if (data.no_kp) { document.getElementById('no_kp').value = data.no_kp; dikesan.push(lblNoKp); } else { tidakDikesan.push(lblNoKp); }
     if (data.alamat) { document.getElementById('alamat').value = data.alamat; dikesan.push(lblAlamat); } else { tidakDikesan.push(lblAlamat); }
+    // Pesakit lama: no. telefon diambil daripada lawatan lepas (padanan no. K/P).
+    let telAuto = false;
+    if (data.no_telefon && elTel && !elTel.value) { elTel.value = data.no_telefon; elTel.dataset.auto = '1'; telAuto = true; }
     if (dikesan.length && !tidakDikesan.length) {
-      status.textContent = ${JSON.stringify(t(lang, 'Imbasan selesai ('))} + dikesan.join(', ') + ${JSON.stringify(t(lang, '). Sila semak & betulkan jika perlu.'))};
+      status.textContent = ${JSON.stringify(t(lang, 'Imbasan selesai ('))} + dikesan.join(', ') + ${JSON.stringify(t(lang, '). Sila semak & betulkan jika perlu.'))} + (telAuto ? ${JSON.stringify(t(lang, ' No. telefon diisi automatik daripada lawatan lepas — sila semak.'))} : '');
     } else if (dikesan.length) {
       status.textContent = '⚠️ ' + ${JSON.stringify(t(lang, 'Hanya '))} + dikesan.join(', ') + ${JSON.stringify(t(lang, ' dikesan. '))} + tidakDikesan.join(', ') + ${JSON.stringify(t(lang, ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.'))};
     } else {
@@ -183,7 +191,7 @@ giliranRoute.get('/giliran', async (c) => {
         <label>${t(lang, 'Alamat')}</label>
         <textarea id="alamat" name="alamat" rows="2" autocomplete="off"></textarea>
         <label>${t(lang, 'No. Telefon')}</label>
-        <input name="no_telefon" type="tel" autocomplete="off" required />
+        <input id="no_telefon" name="no_telefon" type="tel" autocomplete="off" required oninput="this.dataset.auto=''" />
         <label>${t(lang, 'Jangkaan sampai klinik (pilihan)')}</label>
         <select name="jangkaan_tiba_minit">
           <option value="">${t(lang, 'Sudah berada di klinik / tidak pasti')}</option>
@@ -211,7 +219,25 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
   try {
     const buf = await file.arrayBuffer();
     const mimeType = file.type || 'image/jpeg';
-    const data = await ocrMyKad(c.env, buf, mimeType, sisi);
+    const data: any = await ocrMyKad(c.env, buf, mimeType, sisi);
+    // Pesakit lama: kalau no. K/P yang diimbas pernah didaftar, hantar balik
+    // no. telefon lawatan lepas supaya borang boleh diisi automatik. Kalau
+    // satu no. K/P ada beberapa profil, ambil yang paling baru digunakan.
+    const digitKp = String(data?.no_kp || '').replace(/\D/g, '');
+    if (digitKp.length === 12) {
+      try {
+        const db = sql(c.env);
+        const cari = await db`
+          SELECT p.no_telefon FROM pesakit_profil p
+          WHERE regexp_replace(coalesce(p.no_kp, ''), '[^0-9]', '', 'g') = ${digitKp}
+            AND coalesce(p.no_telefon, '') <> ''
+          ORDER BY (SELECT max(g.dicipta_pada) FROM pesakit_giliran g WHERE g.profil_id = p.id) DESC NULLS LAST, p.id DESC
+          LIMIT 1`;
+        if (cari.length) data.no_telefon = (cari[0] as any).no_telefon as string;
+      } catch {
+        // Gagal cari telefon tak patut batalkan imbasan.
+      }
+    }
     return c.json(data);
   } catch (e) {
     const msg = e instanceof Error ? e.message : String(e);

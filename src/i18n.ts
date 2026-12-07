@@ -128,6 +128,7 @@ const KAMUS: Record<string, string> = {
   'Sedang mengimbas IC...': 'Scanning IC...',
   'Imbasan selesai (': 'Scan complete (',
   '). Sila semak & betulkan jika perlu.': '). Please check & correct if needed.',
+  ' No. telefon diisi automatik daripada lawatan lepas — sila semak.': ' Phone number filled in automatically from your last visit — please check.',
   'Hanya ': 'Only ',
   ' dikesan. ': ' detected. ',
   ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.': ' NOT detected — please fill manually & check all fields carefully.',
