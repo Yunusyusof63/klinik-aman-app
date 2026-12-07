@@ -76,9 +76,25 @@ async function hantarTelegram(token: string, chatId: string, teks: string): Prom
 // Hantar satu mesej kepada SEMUA langganan sesuatu tiket (push + Telegram).
 // Mesej dibina ikut bahasa yang pesakit pilih semasa melanggan. Langganan push
 // yang sudah tamat tempoh (404/410) dibuang secara automatik.
+async function catatDiag(db: Db, giliranId: number | string, acara: string, butiran: string): Promise<void> {
+  try {
+    await db`INSERT INTO diag_tiket (giliran_id, acara, butiran, ua) VALUES (${giliranId}, ${acara}, ${butiran.slice(0, 300)}, 'pelayan')`;
+  } catch {
+    // Rekod diagnostik tak patut ganggu tindakan admin.
+  }
+}
+
+// Hantar satu mesej kepada SEMUA langganan sesuatu tiket (push + Telegram).
+// Mesej dibina ikut bahasa yang pesakit pilih semasa melanggan. Langganan push
+// yang sudah tamat tempoh (404/410) dibuang secara automatik. Keputusan setiap
+// hantaran direkod dalam diag_tiket (acara 'push_hantar') supaya kalau
+// notifikasi tak sampai, puncanya boleh dibaca terus.
 async function hantarKeTiket(env: Env, db: Db, giliranId: number | string, bina: (bahasa: 'bm' | 'en') => Mesej): Promise<void> {
   const langganan = (await db`SELECT id, jenis, endpoint, p256dh, auth, chat_id, bahasa FROM notif_langganan WHERE giliran_id = ${giliranId}`) as any[];
-  if (!langganan.length) return;
+  if (!langganan.length) {
+    await catatDiag(db, giliranId, 'push_hantar', 'tiada langganan untuk tiket ini');
+    return;
+  }
   const tet = ((await db`SELECT vapid_public, vapid_private, telegram_bot_token FROM tetapan_klinik WHERE id = 1`)[0] || {}) as any;
 
   await Promise.all(
@@ -93,14 +109,21 @@ async function hantarKeTiket(env: Env, db: Db, giliranId: number | string, bina:
             { subject: 'mailto:admin@bookmyride.com.mx', publicKey: tet.vapid_public, privateKey: tet.vapid_private },
           );
           const res = await fetch(sub.endpoint, muatan);
+          let isi = '';
+          if (!res.ok) { try { isi = (await res.text()).replace(/\s+/g, ' ').trim().slice(0, 160); } catch { /* abaikan */ } }
+          await catatDiag(db, giliranId, 'push_hantar', `push ${res.status}${isi ? ' ' + isi : ''} (${new URL(sub.endpoint).host})`);
           if (res.status === 404 || res.status === 410) {
             await db`DELETE FROM notif_langganan WHERE id = ${l.id}`;
           }
+        } else if (l.jenis === 'push') {
+          await catatDiag(db, giliranId, 'push_hantar', 'push dilangkau: kunci VAPID tiada');
         } else if (l.jenis === 'telegram' && tet.telegram_bot_token) {
-          await hantarTelegram(tet.telegram_bot_token, l.chat_id, `${m.tajuk}\n${m.mesej}`);
+          const ok = await hantarTelegram(tet.telegram_bot_token, l.chat_id, `${m.tajuk}\n${m.mesej}`);
+          await catatDiag(db, giliranId, 'push_hantar', ok ? 'telegram ok' : 'telegram gagal');
         }
-      } catch {
+      } catch (e: any) {
         // Satu saluran gagal tak patut halang saluran lain / tindakan admin.
+        await catatDiag(db, giliranId, 'push_hantar', `ralat ${String((e && e.message) || e).slice(0, 200)}`);
       }
     }),
   );

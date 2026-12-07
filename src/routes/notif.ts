@@ -14,22 +14,28 @@ export const notifRoute = new Hono<{ Bindings: Env }>();
 const SW_JS = `
 self.addEventListener('install', function () { self.skipWaiting(); });
 self.addEventListener('activate', function (e) { e.waitUntil(self.clients.claim()); });
+function catat(url, e, d) {
+  var m = /\\/giliran\\/status\\/(\\d+)/.exec(url || '');
+  if (!m) return Promise.resolve();
+  return fetch('/giliran/status/' + m[1] + '/diag', { method: 'POST', keepalive: true, headers: { 'Content-Type': 'application/json' }, body: JSON.stringify({ e: e, d: d }) }).catch(function () {});
+}
 self.addEventListener('push', function (e) {
   var d = {};
   try { d = e.data ? e.data.json() : {}; } catch (err) {}
-  e.waitUntil(self.registration.showNotification(d.tajuk || 'Klinik', {
+  var papar = self.registration.showNotification(d.tajuk || 'Klinik', {
     body: d.mesej || '',
     tag: d.tag || 'giliran',
     renotify: true,
     requireInteraction: true,
     vibrate: [400, 150, 400, 150, 800],
     data: { url: d.url || '/' }
-  }));
+  }).then(function () { return catat(d.url, 'sw_push', 'notifikasi dipaparkan'); }, function (err) { return catat(d.url, 'sw_push', 'gagal papar ' + (err && err.name)); });
+  e.waitUntil(papar);
 });
 self.addEventListener('notificationclick', function (e) {
   e.notification.close();
   var url = (e.notification.data && e.notification.data.url) || '/';
-  e.waitUntil(self.clients.matchAll({ type: 'window', includeUncontrolled: true }).then(function (senarai) {
+  e.waitUntil(catat(url, 'sw_klik', 'notifikasi diketuk').then(function () { return self.clients.matchAll({ type: 'window', includeUncontrolled: true }); }).then(function (senarai) {
     for (var i = 0; i < senarai.length; i++) {
       if (senarai[i].url.indexOf('/giliran/status/') !== -1 || senarai[i].url.indexOf('/p/') !== -1) return senarai[i].focus();
     }
