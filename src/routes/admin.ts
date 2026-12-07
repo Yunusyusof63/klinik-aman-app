@@ -6,6 +6,7 @@ import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, 
 import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
+import { nomborWaSah, NO_WA_KLINIK_PAPAR } from '../telefon';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 
@@ -77,6 +78,18 @@ function noTelefonWa(noTelefon: string): string {
   if (digit.startsWith('0')) digit = '60' + digit.slice(1);
   else if (!digit.startsWith('60')) digit = '60' + digit;
   return digit;
+}
+
+// Butang WhatsApp "terima kasih atas pendaftaran" untuk senarai admin. Pautan
+// wa.me membuka WhatsApp pada telefon admin dengan mesej siap ditulis — admin
+// tekan hantar. Nombor tak sah (data lama) papar nota, bukan butang rosak.
+function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string): string {
+  const wa = nomborWaSah(noTelefon);
+  if (!wa) return `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`;
+  const mesej = lang === 'en'
+    ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health. For any questions, contact us on WhatsApp ${NO_WA_KLINIK_PAPAR}.`
+    : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat. Sebarang pertanyaan, hubungi kami di WhatsApp ${NO_WA_KLINIK_PAPAR}.`;
+  return `<a class="btn btn-secondary" style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
@@ -576,7 +589,8 @@ adminRoute.get('/admin/pelanggan', async (c) => {
     <div class="row" style="padding:7px 0;">
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
-        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span>
+        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span><br/>
+        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon)}
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
@@ -636,6 +650,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <h2>${escapeHtml(p.nama)}</h2>
       <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
       <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
+      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon)}
       <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>

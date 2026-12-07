@@ -5,6 +5,7 @@ import { page, escapeHtml, avatarKlinikHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
 import { buatResitPdf } from '../pdf';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
+import { semakNamaTelefon } from '../telefon';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
 
@@ -191,7 +192,7 @@ giliranRoute.get('/giliran', async (c) => {
         <label>${t(lang, 'Alamat')}</label>
         <textarea id="alamat" name="alamat" rows="2" autocomplete="off"></textarea>
         <label>${t(lang, 'No. Telefon')}</label>
-        <input id="no_telefon" name="no_telefon" type="tel" autocomplete="off" required oninput="this.dataset.auto=''" />
+        <input id="no_telefon" name="no_telefon" type="tel" inputmode="tel" placeholder="012-3456789" autocomplete="off" required oninput="this.dataset.auto=''" />
         <label>${t(lang, 'Jangkaan sampai klinik (pilihan)')}</label>
         <select name="jangkaan_tiba_minit">
           <option value="">${t(lang, 'Sudah berada di klinik / tidak pasti')}</option>
@@ -1133,8 +1134,18 @@ giliranRoute.post('/giliran', async (c) => {
   const no_telefon = String(form.get('no_telefon') || '').trim();
   const jangkaanTibaRaw = String(form.get('jangkaan_tiba_minit') || '').trim();
   const jangkaanTibaMinit = jangkaanTibaRaw ? parseInt(jangkaanTibaRaw, 10) : null;
-  if (!nama || !no_telefon) {
-    return c.redirect('/giliran');
+  // Nama & no. telefon bimbit sah wajib — no. telefon dipakai admin untuk
+  // hantar WhatsApp terima kasih. Papar ralat dengan butang "Kembali" supaya
+  // maklumat yang sudah ditaip (cth. hasil scan IC) tidak hilang.
+  const ralatDaftar = semakNamaTelefon(nama, no_telefon);
+  if (ralatDaftar) {
+    const bodyRalat = `
+      <div class="card" style="text-align:center;">
+        <h2>${t(lang, 'Maklumat belum lengkap')}</h2>
+        <p style="color:var(--danger);font-weight:700;">${t(lang, ralatDaftar)}</p>
+        <a class="btn" href="javascript:history.back()" style="display:block;">${t(lang, 'Kembali & betulkan')}</a>
+      </div>`;
+    return c.html(page({ title: t(lang, 'Ambil Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: bodyRalat, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }), 400);
   }
   const db = sql(c.env);
   // Pendaftaran (profil) buat sekali sahaja per no. telefon — lawatan akan
