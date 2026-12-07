@@ -1153,11 +1153,6 @@ giliranRoute.post('/giliran', async (c) => {
 
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
-  const mesejWa =
-    lang === 'en'
-      ? `Your personal link to get a queue number at ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSave this link — open it directly for future visits, no need to fill the form again.`
-      : `Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}:\n${pautanPeribadi}\n\nSimpan pautan ini — buka terus untuk lawatan akan datang, tak payah isi borang lagi.`;
-
   const body = `
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
@@ -1166,8 +1161,6 @@ giliranRoute.post('/giliran', async (c) => {
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-      <a class="btn" style="margin-top:10px;display:inline-block;width:100%;background:#25D366;color:#fff;border:none;" href="https://wa.me/?text=${encodeURIComponent(mesejWa)}" target="_blank">${t(lang, '💬 Simpan ke WhatsApp Saya')}</a>
-      <p class="muted" style="margin:8px 0 0;font-size:.82rem;">${t(lang, 'WhatsApp akan minta pilih penerima — pilih nama anda sendiri (Message yourself), kemudian tekan hantar.')}</p>
     </div>
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
