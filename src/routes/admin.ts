@@ -7,6 +7,7 @@ import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { nomborWaSah, NO_WA_KLINIK_PAPAR } from '../telefon';
+import { muatWaDihantar, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 
@@ -83,13 +84,13 @@ function noTelefonWa(noTelefon: string): string {
 // Butang WhatsApp "terima kasih atas pendaftaran" untuk senarai admin. Pautan
 // wa.me membuka WhatsApp pada telefon admin dengan mesej siap ditulis — admin
 // tekan hantar. Nombor tak sah (data lama) papar nota, bukan butang rosak.
-function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string): string {
+function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah?: Set<string>): string {
   const wa = nomborWaSah(noTelefon);
   if (!wa) return `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`;
   const mesej = lang === 'en'
     ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health. For any questions, contact us on WhatsApp ${NO_WA_KLINIK_PAPAR}.`
     : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat. Sebarang pertanyaan, hubungi kami di WhatsApp ${NO_WA_KLINIK_PAPAR}.`;
-  return `<a class="btn btn-secondary" style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
+  return `<a class="btn btn-secondary${kelasWa(waSudah, 'terima:' + wa)}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
@@ -565,6 +566,16 @@ adminRoute.post('/admin/doktor-hadir/hadir', async (c) => {
   return c.redirect('/admin');
 });
 
+// Rekod butang WhatsApp yang telah ditekan (butang jadi merah, kekal selepas muat semula).
+adminRoute.post('/admin/wa-dihantar', async (c) => {
+  const { kunci } = await c.req.json().catch(() => ({} as any));
+  if (typeof kunci !== 'string' || !KUNCI_WA_SAH.test(kunci)) return c.json({ error: 'Kunci tidak sah' }, 400);
+  const db = sql(c.env);
+  await db`CREATE TABLE IF NOT EXISTS wa_dihantar (kunci text PRIMARY KEY, dihantar_pada timestamptz NOT NULL DEFAULT now())`;
+  await db`INSERT INTO wa_dihantar (kunci) VALUES (${kunci}) ON CONFLICT (kunci) DO UPDATE SET dihantar_pada = now()`;
+  return c.json({ ok: true });
+});
+
 adminRoute.get('/admin/pelanggan', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
@@ -585,12 +596,13 @@ adminRoute.get('/admin/pelanggan', async (c) => {
         ORDER BY p.dicipta_pada DESC
       `;
 
+  const waSudah = await muatWaDihantar(db);
   const senarai = pelanggan.map((r: any) => `
     <div class="row" style="padding:7px 0;">
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
         <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span><br/>
-        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon)}
+        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah)}
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
@@ -605,6 +617,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
       </form>
       ${senarai}
     </div>
+    ${waTandaSnippet()}
   `;
   return c.html(page({ title: t(lang, 'Senarai Pelanggan'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -621,6 +634,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const p = rows[0] as any;
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${p.token}`;
+  const waSudah = await muatWaDihantar(db);
   const lawatan = await db`
     SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
     FROM pesakit_giliran g
@@ -650,7 +664,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <h2>${escapeHtml(p.nama)}</h2>
       <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
       <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
-      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon)}
+      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah)}
       <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>
@@ -658,12 +672,13 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <h2>${t(lang, 'Pautan Peribadi Pelanggan')}</h2>
       <p class="muted" style="margin-top:0;">${t(lang, 'Pautan ni khas untuk ')}<b>${escapeHtml(p.nama)}</b>${t(lang, ' sahaja — buka terus kenal dia, TAK minta isi borang lagi, terus boleh tekan butang dapatkan no. giliran. Hantar sekali pada pelanggan (WhatsApp/SMS), dia simpan & guna semula untuk setiap lawatan akan datang.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-      <a class="btn" style="margin-top:8px;display:inline-block;" href="https://wa.me/?text=${encodeURIComponent(`Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}, ${p.nama}:\n${pautanPeribadi}`)}" target="_blank">${t(lang, 'Hantar via WhatsApp')}</a>
+      <a class="btn${kelasWa(waSudah, 'pautan-pelanggan:' + p.id)}" ${atrWa('pautan-pelanggan:' + p.id)} style="margin-top:8px;display:inline-block;" href="https://wa.me/?text=${encodeURIComponent(`Pautan peribadi anda untuk ambil no. giliran ${tetapan.nama_klinik}, ${p.nama}:\n${pautanPeribadi}`)}" target="_blank">${t(lang, 'Hantar via WhatsApp')}</a>
     </div>
     <div class="card">
       <h2>${t(lang, 'Sejarah Lawatan (')}${lawatan.length})</h2>
       ${senaraiLawatan}
     </div>
+    ${waTandaSnippet()}
   `;
   return c.html(page({ title: p.nama, appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -1150,6 +1165,7 @@ adminRoute.get('/admin/supplier', async (c) => {
 
   const url = new URL(c.req.url);
   const asalUrl = `${url.protocol}//${url.host}`;
+  const waSudah = await muatWaDihantar(db);
 
   const senarai = senaraiPembekal.map((r: any) => {
     const pautanScan = `${asalUrl}/pembekal/${r.token}`;
@@ -1163,7 +1179,7 @@ adminRoute.get('/admin/supplier', async (c) => {
         ${r.barang_dibekalkan ? `<br/><span class="muted">${t(lang, 'Bekalan: ')}${escapeHtml(r.barang_dibekalkan)}</span>` : ''}
         ${r.nota ? `<br/><span class="muted">${escapeHtml(r.nota)}</span>` : ''}
         <br/><span class="muted">${t(lang, 'Pautan Scan: ')}<a href="${pautanScan}" target="_blank" rel="noopener">${pautanScan}</a></span>
-        ${r.no_telefon ? `<br/><a class="btn btn-secondary" style="margin-top:6px;background:#25D366;" target="_blank" rel="noopener" href="https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent((lang === 'en' ? `Hi, here's a special link for ${r.nama_syarikat} to scan & send the delivery receipt for medicine/supplies to ${tetapan.nama_klinik}: ` : 'Salam, ini pautan khas untuk ' + r.nama_syarikat + ' imbas & hantar resit penghantaran ubat/bekalan ke ' + tetapan.nama_klinik + ': ') + pautanScan)}">${t(lang, '📲 Kongsi Pautan ke WhatsApp')}</a>` : ''}
+        ${r.no_telefon ? `<br/><a class="btn btn-secondary${kelasWa(waSudah, 'pautan-syarikat:' + r.id)}" ${atrWa('pautan-syarikat:' + r.id)} style="margin-top:6px;background:#25D366;" target="_blank" rel="noopener" href="https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent((lang === 'en' ? `Hi, here's a special link for ${r.nama_syarikat} to scan & send the delivery receipt for medicine/supplies to ${tetapan.nama_klinik}: ` : 'Salam, ini pautan khas untuk ' + r.nama_syarikat + ' imbas & hantar resit penghantaran ubat/bekalan ke ' + tetapan.nama_klinik + ': ') + pautanScan)}">${t(lang, '📲 Kongsi Pautan ke WhatsApp')}</a>` : ''}
       </span>
       <span>
         <form method="post" action="/admin/supplier/${r.id}/padam" style="display:inline;" onsubmit="return confirm(${JSON.stringify(t(lang, 'Padam '))} + ${JSON.stringify(r.nama_syarikat)} + '?');">
@@ -1203,6 +1219,7 @@ adminRoute.get('/admin/supplier', async (c) => {
       </form>
       ${senarai}
     </div>
+    ${waTandaSnippet()}
   `;
   return c.html(page({ title: t(lang, 'Pembekal'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -1732,6 +1749,8 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
     ? `Hi ${r.nama}, here is your payment receipt at ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, Receipt No.: ${noResit}). View/download the receipt at: ${pautanResit}`
     : `Salam ${r.nama}, berikut resit pembayaran anda di ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, No. Resit: ${noResit}). Lihat/muat turun resit di: ${pautanResit}`;
   const pautanWa = `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
+  const waSudah = await muatWaDihantar(db);
+  const kunciResitWa = ('resit:' + noResit.toLowerCase().replace(/[^a-z0-9_-]/g, '_')).slice(0, 60);
   const body = `
     <h1>${t(lang, 'Resit Berjaya Dijana')}</h1>
     <div class="card" style="text-align:center;">
@@ -1739,11 +1758,12 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
       <p class="muted">${t(lang, 'No. Resit: ')}${escapeHtml(noResit)}</p>
       <p style="font-size:1.3rem;font-weight:700;color:var(--brand);">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
       <div class="actions">
-        <a class="btn" href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${t(lang, '📲 Hantar Resit ke WhatsApp Pelanggan')}</a>
+        <a class="btn${kelasWa(waSudah, kunciResitWa)}" ${atrWa(kunciResitWa)} href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${t(lang, '📲 Hantar Resit ke WhatsApp Pelanggan')}</a>
         <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">${t(lang, 'Lihat / Muat Turun Resit (PDF)')}</a>
       </div>
     </div>
     <p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali ke Dashboard')}</a></p>
+    ${waTandaSnippet()}
   `;
   return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
