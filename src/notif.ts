@@ -129,27 +129,21 @@ async function hantarKeTiket(env: Env, db: Db, giliranId: number | string, bina:
   );
 }
 
-function namaPendek(nama: string | null | undefined): string {
-  const n = (nama || '').trim().toLowerCase().replace(/(^|[\s'-])([a-z])/g, (_m, sep, h) => sep + h.toUpperCase());
-  return n.split(/\s+/)[0] || '';
-}
-
 // Dipanggil bila admin tekan "Panggil": maklumkan pesakit yang dipanggil, dan
 // pesakit yang giliran sudah dekat (baki 3 — sama seperti amaran awal di skrin).
 export async function hantarPanggilan(env: Env, giliranId: number | string, urlAsas: string): Promise<void> {
   const db = sql(env);
-  const rows = await db`SELECT no_giliran, nama FROM pesakit_giliran WHERE id = ${giliranId}`;
+  const rows = await db`SELECT no_giliran FROM pesakit_giliran WHERE id = ${giliranId}`;
   if (!rows.length) return;
-  const { no_giliran, nama } = rows[0] as any;
+  const { no_giliran } = rows[0] as any;
   const klinik = (((await db`SELECT nama_klinik FROM tetapan_klinik WHERE id = 1`)[0] as any)?.nama_klinik as string) || 'Klinik';
   const pautan = `${urlAsas}/giliran/status/${giliranId}`;
-  const pendek = namaPendek(nama);
 
   await hantarKeTiket(env, db, giliranId, (b) => ({
     tajuk: b === 'en' ? `🔔 ${klinik} — your turn now!` : `🔔 ${klinik} — giliran anda sekarang!`,
     mesej: b === 'en'
-      ? `No. ${no_giliran}${pendek ? ' (' + pendek + ')' : ''}, you are being called. Please come into the clinic.`
-      : `No. ${no_giliran}${pendek ? ' (' + pendek + ')' : ''}, anda dipanggil. Sila masuk ke klinik sekarang.`,
+      ? `No. ${no_giliran}, you are being called. Please come into the clinic.`
+      : `No. ${no_giliran}, anda dipanggil. Sila masuk ke klinik sekarang.`,
     url: pautan,
     tag: 'giliran-' + giliranId,
   }));

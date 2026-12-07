@@ -483,7 +483,6 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       var jumlahWrap = document.getElementById('jumlah-bayaran-wrap');
       var jumlahEl = document.getElementById('jumlah-bayaran');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
-      var namaSendiri = ${JSON.stringify(opts.nama)};
       var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
@@ -662,18 +661,6 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         }
       }
 
-      // Nama pesakit selalunya disimpan HURUF BESAR SEMUA (contoh dari
-      // scan MyKad) — kebanyakan enjin suara anggap perkataan huruf besar
-      // semua sebagai singkatan, lalu eja huruf-demi-huruf ("Y, U, N...")
-      // bukan sebut terus sebagai nama. Tukar jadi Huruf Besar Permulaan
-      // sahaja (Yunus) khas untuk sebutan suara ini (paparan skrin tak
-      // disentuh).
-      function namaUntukSuara(n) {
-        return (n || '').toLowerCase().replace(/(^|[\s'-])([a-z])/g, function (m, sep, huruf) {
-          return sep + huruf.toUpperCase();
-        });
-      }
-
       // Pilih suara TTS yang betul-betul dipasang di telefon (bukan biar
       // pelayar guna suara lalai Inggeris bila tiada suara Melayu dipasang
       // rasmi) — cuba Melayu dulu, kalau tiada cuba Bahasa Indonesia
@@ -792,7 +779,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           return;
         }
         try {
-          var teks = (namaSendiri ? namaUntukSuara(namaSendiri) + ', ' : '') + ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
+          var teks = ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});

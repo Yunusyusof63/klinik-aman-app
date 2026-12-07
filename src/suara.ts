@@ -8,7 +8,7 @@
 //
 // Klip perkataan (src/suara_data.ts) dijana dengan espeak-ng; nombor disusun
 // perkataan demi perkataan ("dua puluh tiga"). Nama pesakit tidak disebut dalam
-// fail ini (klip tetap sahaja) — nama kekal dipaparkan di skrin "ANDA DIPANGGIL".
+// fail ini (klip tetap sahaja) — pesakit dipanggil dengan NOMBOR GILIRAN sahaja.
 import { KLIP_SUARA } from './suara_data';
 
 export const KADAR_SUARA = 11025;
