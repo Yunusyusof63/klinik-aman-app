@@ -1,0 +1,9 @@
+name: T
+on:
+  push:
+    branches: [ci-test]
+jobs:
+  a:
+    runs-on: ubuntu-latest
+    steps:
+      - run: echo hello
