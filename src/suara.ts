@@ -26,15 +26,18 @@ function klip(kunci: string): Int16Array | null {
   return cache[kunci];
 }
 
-/** Perkataan (kunci klip) bagi nombor 1..999, atau null jika di luar julat. */
+/** Perkataan (kunci klip) bagi nombor 1..999, atau null jika di luar julat. Melayu: 1-99 sebagai nombor biasa ("dua puluh tiga"), 100-999 angka demi angka ("sembilan kosong dua"). */
 export function perkataanNombor(bahasa: BahasaSuara, n: number): string[] | null {
   if (!Number.isInteger(n) || n < 1 || n > 999) return null;
   const k: string[] = [];
   const h = Math.floor(n / 100);
   const r = n % 100;
+  if (bahasa === 'ms' && n >= 100) {
+    // Nombor 3 angka disebut angka demi angka: 902 -> "sembilan kosong dua".
+    for (const d of String(n)) k.push(d === '0' ? 'kosong' : d);
+    return k;
+  }
   if (bahasa === 'ms') {
-    if (h === 1) k.push('seratus');
-    else if (h > 1) k.push(String(h), 'ratus');
     if (r >= 1 && r <= 9) k.push(String(r));
     else if (r === 10) k.push('sepuluh');
     else if (r === 11) k.push('sebelas');
@@ -125,7 +128,7 @@ export function binaPengumuman(bahasa: BahasaSuara, n: number, bilik?: number): 
   return bungkusWav(gabung([...sekali, senyap(2.0), ...sekali]));
 }
 
-const KATA_DIGIT: Record<string, string> = { '1': 'satu', '2': 'dua', '3': 'tiga', '4': 'empat', '5': 'lima', '6': 'enam', '7': 'tujuh', '8': 'lapan', '9': 'sembilan' };
+const KATA_DIGIT: Record<string, string> = { '0': 'kosong', '1': 'satu', '2': 'dua', '3': 'tiga', '4': 'empat', '5': 'lima', '6': 'enam', '7': 'tujuh', '8': 'lapan', '9': 'sembilan' };
 
 /** Ayat pengumuman Bahasa Melayu bagi nombor 1..999, cth. "Nombor empat belas, sila masuk bilik rawatan." */
 export function teksPengumumanMs(n: number, bilik?: number): string | null {

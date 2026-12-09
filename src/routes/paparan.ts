@@ -129,6 +129,13 @@ paparanRoute.get('/paparan', async (c) => {
       var BM = ${JSON.stringify(lang !== 'en')};
       var teksMasuk = ${JSON.stringify(lang === 'en' ? ', please enter the treatment room.' : ', sila masuk bilik rawatan.')};
       var kataNombor = ${JSON.stringify(lang === 'en' ? 'number ' : 'nombor ')};
+      // Melayu: nombor 100+ disebut angka demi angka ("sembilan kosong dua"); 1-99 kekal biasa.
+      function sebutNo(n) {
+        n = Number(n);
+        if (!BM || !(n >= 100)) return n;
+        var kd = ['kosong', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'lapan', 'sembilan'];
+        return String(n).split('').map(function (d) { return kd[Number(d)]; }).join(' ');
+      }
       var BILIK_N = ${nBilik};
       var kataBilik = ${JSON.stringify(lang === 'en' ? 'Room ' : 'Bilik ')};
       var teksBilikPeranti = ${JSON.stringify(lang === 'en' ? ', please go to room ' : ', sila masuk bilik rawatan ')};
@@ -185,7 +192,7 @@ paparanRoute.get('/paparan', async (c) => {
         return new Promise(function (selesai) {
           if (!('speechSynthesis' in window)) { selesai(); return; }
           try {
-            var u = new SpeechSynthesisUtterance(kataNombor + no + (bilik ? teksBilikPeranti + bilik + '.' : teksMasuk));
+            var u = new SpeechSynthesisUtterance(kataNombor + sebutNo(no) + (bilik ? teksBilikPeranti + bilik + '.' : teksMasuk));
             u.lang = BM ? 'ms-MY' : 'en-US'; u.rate = 0.9;
             var v = cariSuaraTerbaik(); if (v) u.voice = v;
             u.onend = selesai; u.onerror = selesai;

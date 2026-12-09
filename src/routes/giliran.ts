@@ -555,6 +555,13 @@ function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran
       var jumlahWrap = document.getElementById('jumlah-bayaran-wrap');
       var jumlahEl = document.getElementById('jumlah-bayaran');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
+      // Melayu: nombor 100+ disebut angka demi angka ("sembilan kosong dua"); 1-99 kekal biasa.
+      function sebutNo(n) {
+        n = Number(n);
+        if (${lang === 'en' ? 'true' : 'false'} || !(n >= 100)) return n;
+        var kd = ['kosong', 'satu', 'dua', 'tiga', 'empat', 'lima', 'enam', 'tujuh', 'lapan', 'sembilan'];
+        return String(n).split('').map(function (d) { return kd[Number(d)]; }).join(' ');
+      }
       // Klinik berbilik banyak (2–9): bilik pesakit diketahui bila dipanggil; fail suara
       // disediakan awal-awal untuk SETIAP bilik. Satu bilik: BILIK_N = 1, tiada perubahan.
       var BILIK_N = ${bilikN({ bilangan_bilik: opts.nBilik })};
@@ -922,8 +929,8 @@ function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran
         }
         try {
           var teks = (BILIK_N >= 2 && bilikPanggil)
-            ? ${lang === 'en' ? "'number ' + noSendiri + ', please go to room ' + bilikPanggil + '.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan ' + bilikPanggil + '.'"}
-            : ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
+            ? ${lang === 'en' ? "'number ' + noSendiri + ', please go to room ' + bilikPanggil + '.'" : "'nombor ' + sebutNo(noSendiri) + ', sila masuk bilik rawatan ' + bilikPanggil + '.'"}
+            : ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + sebutNo(noSendiri) + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});

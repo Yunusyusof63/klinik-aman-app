@@ -183,7 +183,7 @@ async function hidangSuaraMs(c: any, bilikMentah: string | undefined) {
   const teks = teksPengumumanMs(no, bilik);
   if (!teks) return c.text('Nombor tidak sah', 404);
   const db = sql(c.env);
-  const kunci = 'ms-google-v1/' + no + (bilik ? '/b' + bilik : '');
+  const kunci = (no >= 100 ? 'ms-google-v2/' : 'ms-google-v1/') + no + (bilik ? '/b' + bilik : '');
   let b64: string | null = null;
   try {
     const r = await db`SELECT mp3_b64 FROM suara_cache WHERE kunci = ${kunci}`;
