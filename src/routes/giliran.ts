@@ -760,11 +760,28 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         } catch (e) {}
       }
 
-      function bunyikanLoceng() {
+      // bilaTamat (pilihan) dipanggil SELEPAS loceng betul-betul habis berbunyi
+      // (peristiwa 'ended', dengan jaring masa) — supaya suara tak bermula
+      // sambil loceng masih berbunyi (bertindih/berlaga).
+      function bunyikanLoceng(bilaTamat) {
+        var sudahTamat = false;
+        function tamat() { if (sudahTamat) return; sudahTamat = true; if (bilaTamat) bilaTamat(); }
         var cuba = false;
         try {
           setAudioSession();
           if (sediaLoceng()) {
+            if (bilaTamat) {
+              var urlIni = urlLoceng;
+              var pendengar = function () {
+                // Abaikan 'ended' milik fail lain (cth. fail pengumuman).
+                if (elLoceng.src !== urlIni) return;
+                elLoceng.removeEventListener('ended', pendengar);
+                tamat();
+              };
+              elLoceng.addEventListener('ended', pendengar);
+              // Jaring: loceng 2.2 saat; jika 'ended' tak datang, teruskan juga.
+              setTimeout(function () { try { elLoceng.removeEventListener('ended', pendengar); } catch (e) {} tamat(); }, 3200);
+            }
             elLoceng.src = urlLoceng;
             elLoceng.currentTime = 0;
             var p = elLoceng.play();
@@ -773,11 +790,15 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
               p.then(function () { loncengBuka = true; diag('loceng', 'ok audio'); }).catch(function (er) {
                 diag('loceng', 'audio ralat ' + (er && er.name) + ' -> web audio');
                 bunyiLocengWebAudio();
+                if (bilaTamat) setTimeout(tamat, 900);
               });
             }
           }
         } catch (e) { cuba = false; diag('loceng', 'pengecualian ' + (e && e.name)); }
-        if (!cuba) bunyiLocengWebAudio();
+        if (!cuba) {
+          bunyiLocengWebAudio();
+          if (bilaTamat) setTimeout(tamat, 900);
+        }
       }
 
       // Amaran awal (lagu dua-nada lembut, berbeza drpd bunyi panggilan
@@ -961,14 +982,17 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           suaraMula = false;
           diag('pengumuman', 'suara telefon Melayu');
           umumSuaraTelefon(siri);
-          // Jaring keselamatan: jika suara telefon tak bermula dalam 3.5 saat
-          // (cth. pelayar menyekatnya), guna fail audio yang sudah sedia.
+          // Jaring keselamatan: jika suara telefon tak bermula dalam 6 saat
+          // (loceng 2.2s + jeda 0.5s berlalu dahulu; cth. pelayar menyekat suara),
+          // guna fail audio yang sudah sedia. Suara telefon dibatalkan dahulu
+          // supaya tak berbunyi serentak dengan fail audio.
           setTimeout(function () {
             if (siri !== siriUmum || suaraMula || !urlPengumuman) return;
             diag('pengumuman', 'suara telefon senyap -> fail audio');
             var siri2 = ++siriUmum;
+            try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
             mainkanPengumuman(siri2, function () {});
-          }, 3500);
+          }, 6000);
           return;
         }
         if (mainkanPengumuman(siri, function () { umumSuaraTelefon(siri); })) return;
@@ -977,18 +1001,22 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       // Gantian: loceng + suara speechSynthesis telefon (boleh disenyapkan oleh
       // suis senyap iPhone).
       function umumSuaraTelefon(siri) {
-        bunyikanLoceng();
-        setTimeout(function () {
-          if (siri !== siriUmum) return;
-          sebutGiliranSaya(function () {
+        // Urutan: loceng (habis sepenuhnya) -> jeda 0.5s -> suara -> jeda 2s ->
+        // loceng -> jeda 0.5s -> suara. Sama seperti fail audio pengumuman.
+        bunyikanLoceng(function () {
+          setTimeout(function () {
             if (siri !== siriUmum) return;
-            setTimeout(function () {
+            sebutGiliranSaya(function () {
               if (siri !== siriUmum) return;
-              bunyikanLoceng();
-              setTimeout(function () { if (siri === siriUmum) sebutGiliranSaya(); }, 500);
-            }, 2000);
-          });
-        }, 500);
+              setTimeout(function () {
+                if (siri !== siriUmum) return;
+                bunyikanLoceng(function () {
+                  setTimeout(function () { if (siri === siriUmum) sebutGiliranSaya(); }, 500);
+                });
+              }, 2000);
+            });
+          }, 500);
+        });
       }
 
       var cubaanLepasSelesai = 0;
