@@ -11,6 +11,8 @@ import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPengh
 import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, kelasWaSemua, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
+import { ambilNomborGiliran } from './giliran';
+import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
 
@@ -228,11 +230,13 @@ adminRoute.get('/admin', async (c) => {
       AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
   `,
         db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`,
+        db`SELECT COUNT(*)::int AS n FROM temujanji WHERE status = 'dijadual' AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`,
       ],
       { readOnly: true }
     ),
   ]);
   const [menunggu, dipanggil, pesakitHariIni, selesaiHariIni, purataTungguRows, stokRendah] = hasilDash as any[][];
+  const temujanjiHariIni = Number(((hasilDash as any[][])[6]?.[0] as any)?.n) || 0;
   // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
   // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
   // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
@@ -407,7 +411,7 @@ adminRoute.get('/admin', async (c) => {
       <a class="menu2-item" href="/paparan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.paparan}</span>${t(lang, 'Giliran')}</a>
       <a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>${t(lang, 'Rekod Rawatan')}</a>
       <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>
-      <div class="menu2-item" style="opacity:.6;"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}<span class="soon">${t(lang, 'Akan datang')}</span></span></div>
+      <a class="menu2-item" href="/admin/temujanji"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}${temujanjiHariIni > 0 ? `<span class="soon" style="color:var(--brand);font-weight:700;">${temujanjiHariIni} ${t(lang, 'hari ini')}</span>` : ''}</span></a>
       <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>
       <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan')}</a>
     </div>
@@ -1005,14 +1009,17 @@ adminRoute.post('/admin/akaun/:id/padam', async (c) => {
 // Pemilih waktu 12 jam (Jam + Minit + AM/PM). <input type="time"> ikut tetapan
 // 24 jam telefon dan tak boleh dipaksa 12 jam, jadi guna tiga <select>; nilai
 // sebenar dihantar sebagai "HH:MM" (24 jam) melalui input tersembunyi.
-function pemilihMasa12(nama: string, lang: Lang): string {
-  const jam = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}">${i + 1}</option>`).join('');
-  const minit = Array.from({ length: 12 }, (_, i) => { const m = String(i * 5).padStart(2, '0'); return `<option value="${m}">${m}</option>`; }).join('');
+function pemilihMasa12(nama: string, lang: Lang, awal?: string | null): string {
+  const pilih = masaKePemilih(awal);
+  const jam = Array.from({ length: 12 }, (_, i) => `<option value="${i + 1}"${pilih && pilih.jam === String(i + 1) ? ' selected' : ''}>${i + 1}</option>`).join('');
+  const senaraiMinit = Array.from({ length: 12 }, (_, i) => String(i * 5).padStart(2, '0'));
+  if (pilih && !senaraiMinit.includes(pilih.minit)) senaraiMinit.push(pilih.minit);
+  const minit = senaraiMinit.map((m) => `<option value="${m}"${pilih && pilih.minit === m ? ' selected' : ''}>${m}</option>`).join('');
   return `<div class="pilih-masa" style="display:flex;gap:8px;">
     <select class="pm-jam" aria-label="${t(lang, 'Jam')}" style="flex:1;"><option value="">${t(lang, 'Jam')}</option>${jam}</select>
     <select class="pm-minit" aria-label="${t(lang, 'Minit')}" style="flex:1;">${minit}</select>
-    <select class="pm-ampm" aria-label="AM/PM" style="flex:1;"><option value="AM">AM</option><option value="PM">PM</option></select>
-    <input type="hidden" name="${nama}" value="" />
+    <select class="pm-ampm" aria-label="AM/PM" style="flex:1;"><option value="AM"${pilih && pilih.ampm === 'AM' ? ' selected' : ''}>AM</option><option value="PM"${pilih && pilih.ampm === 'PM' ? ' selected' : ''}>PM</option></select>
+    <input type="hidden" name="${nama}" value="${pilih ? String(awal).slice(0, 5) : ''}" />
   </div>`;
 }
 
@@ -1115,6 +1122,327 @@ adminRoute.post('/admin/doktor/:id/padam', async (c) => {
   const db = sql(c.env);
   await db`DELETE FROM doktor WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/doktor');
+});
+
+// ======================= TEMUJANJI (janji temu pesakit) =======================
+// Staf catat temujanji (nama, telefon, tarikh, masa, doktor pilihan). Pada hari
+// temujanji, butang "Daftar Hadir" terus memberi nombor giliran. Peringatan
+// dihantar melalui WhatsApp (wa.me, staf tekan hantar) — butang jadi merah
+// selepas ditekan, sama seperti butang WhatsApp lain.
+const ID_TEMUJANJI_SAH = /^\d{1,9}$/;
+
+const SKRIP_PILIH_MASA = `<script>
+  // Gabung Jam + Minit + AM/PM menjadi nilai 24 jam "HH:MM" dalam input tersembunyi.
+  Array.prototype.forEach.call(document.querySelectorAll('.pilih-masa'), function(w){
+    var jam = w.querySelector('.pm-jam'), minit = w.querySelector('.pm-minit'), ap = w.querySelector('.pm-ampm'), out = w.querySelector('input[type=hidden]');
+    function kemas(){
+      if (!jam.value) { out.value = ''; return; }
+      var h = parseInt(jam.value, 10) % 12 + (ap.value === 'PM' ? 12 : 0);
+      out.value = (h < 10 ? '0' : '') + h + ':' + minit.value;
+    }
+    jam.addEventListener('change', kemas); minit.addEventListener('change', kemas); ap.addEventListener('change', kemas);
+    kemas();
+  });
+</script>`;
+
+async function doktorUntukTemujanji(db: any, pilihId: string): Promise<{ id: number; nama: string }[]> {
+  const id = ID_TEMUJANJI_SAH.test(pilihId) ? parseInt(pilihId, 10) : 0;
+  return (await db`SELECT id, nama FROM doktor WHERE aktif = true OR id = ${id} ORDER BY nama ASC`) as any;
+}
+
+// Pulang id doktor yang wujud, atau null (tiada pilihan / doktor sudah dipadam).
+async function sahkanDoktorTemujanji(db: any, raw: string): Promise<number | null> {
+  if (!ID_TEMUJANJI_SAH.test(raw)) return null;
+  const id = parseInt(raw, 10);
+  const r = await db`SELECT id FROM doktor WHERE id = ${id}`;
+  return r.length ? id : null;
+}
+
+function borangTemujanjiHtml(o: { lang: Lang; namaKlinik: string; tajuk: string; action: string; butang: string; nilai: NilaiTemujanji; ralat: string | null; doktor: { id: number; nama: string }[]; hariIni: string }): string {
+  const { lang, nilai } = o;
+  const pilihanDoktor = o.doktor.length
+    ? `<label>${t(lang, 'Doktor (pilihan)')}</label>
+       <select name="doktor_id">
+         <option value="">${t(lang, 'Tiada pilihan')}</option>
+         ${o.doktor.map((d) => `<option value="${d.id}"${String(d.id) === nilai.doktorIdRaw ? ' selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
+       </select>`
+    : '';
+  return `
+    <h1>${escapeHtml(o.namaKlinik)}</h1>
+    <p class="top-link"><a href="/admin/temujanji">${t(lang, 'Kembali')}</a></p>
+    <div class="card">
+      <h2>${o.tajuk}</h2>
+      ${o.ralat ? `<p style="color:var(--danger);font-weight:700;">${escapeHtml(t(lang, o.ralat))}</p>` : ''}
+      <form method="post" action="${o.action}">
+        <label>${t(lang, 'Nama Pesakit')}</label>
+        <input name="nama" required maxlength="120" autocomplete="off" value="${escapeHtml(nilai.nama)}" />
+        <label>${t(lang, 'No. Telefon')}</label>
+        <input name="no_telefon" type="tel" inputmode="tel" required maxlength="30" autocomplete="off" placeholder="${t(lang, 'cth. 012-3456789')}" value="${escapeHtml(nilai.no_telefon)}" />
+        <label>${t(lang, 'Tarikh')}</label>
+        <input name="tarikh" type="date" required min="${o.hariIni}" value="${escapeHtml(nilai.tarikh)}" />
+        <label>${t(lang, 'Masa')}</label>
+        ${pemilihMasa12('masa', lang, nilai.masa)}
+        ${pilihanDoktor}
+        <label>${t(lang, 'Catatan (pilihan)')}</label>
+        <textarea name="catatan" rows="2" maxlength="300" placeholder="${t(lang, 'cth. susulan tekanan darah')}">${escapeHtml(nilai.catatan)}</textarea>
+        <button type="submit">${o.butang}</button>
+      </form>
+      ${SKRIP_PILIH_MASA}
+    </div>`;
+}
+
+function nilaiTemujanjiKosong(): NilaiTemujanji {
+  return { nama: '', no_telefon: '', tarikh: '', masa: '', doktorIdRaw: '', catatan: '' };
+}
+
+async function bacaBorangTemujanji(c: any, hariIni: string) {
+  const form = await c.req.formData();
+  return semakTemujanji({ nama: form.get('nama'), no_telefon: form.get('no_telefon'), tarikh: form.get('tarikh'), masa: form.get('masa'), doktor_id: form.get('doktor_id'), catatan: form.get('catatan') }, hariIni);
+}
+
+adminRoute.get('/admin/temujanji', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const hariIni = hariIniMy();
+  const lepas = c.req.query('lepas') === '1';
+  const dari = lepas ? tambahHari(hariIni, -14) : hariIni;
+  const hingga = lepas ? tambahHari(hariIni, -1) : tambahHari(hariIni, 60);
+  const [rows, waSudah] = await Promise.all([
+    db`SELECT t.id, t.nama, t.no_telefon, t.tarikh::text AS tarikh, to_char(t.masa, 'HH24:MI') AS masa, t.catatan, t.status, d.nama AS doktor_nama
+       FROM temujanji t LEFT JOIN doktor d ON d.id = t.doktor_id
+       WHERE t.tarikh >= ${dari}::date AND t.tarikh <= ${hingga}::date
+       ORDER BY t.tarikh ASC, t.masa ASC, t.id ASC`,
+    muatWaDihantar(db),
+  ]);
+
+  const LENCANA: Record<string, { kelas: string; gaya: string; teks: string }> = {
+    dijadual: { kelas: 'badge badge-menunggu', gaya: '', teks: 'Dijadual' },
+    hadir: { kelas: 'badge badge-selesai', gaya: '', teks: 'Sudah hadir' },
+    batal: { kelas: 'badge', gaya: 'background:var(--line);color:var(--muted);', teks: 'Dibatalkan' },
+    tidak_hadir: { kelas: 'badge', gaya: 'background:var(--danger-pale);color:var(--danger);', teks: 'Tidak hadir' },
+  };
+
+  const kad = (r: any): string => {
+    const st = statusPapar(String(r.status), String(r.tarikh), hariIni);
+    const noWa = nomborWaSah(r.no_telefon);
+    const telPapar = noWa ? formatNoPapar(noWa) : String(r.no_telefon || '');
+    const lencana = LENCANA[st];
+    const boleh = st === 'dijadual';
+    const mesej = binaMesejTemujanji({ lang, nama: String(r.nama), namaKlinik: tetapan.nama_klinik, tarikh: String(r.tarikh), masa: String(r.masa) });
+    const kunciWa = `temujanji:${r.id}`;
+    const butangWa = boleh
+      ? (noWa
+        ? `<a class="btn btn-secondary${kelasWa(waSudah, kunciWa)}" ${atrWa(kunciWa)} style="background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${noWa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Peringatan')}</a>`
+        : `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`)
+      : '';
+    const butangHadir = boleh && r.tarikh === hariIni
+      ? `<form method="post" action="/admin/temujanji/${r.id}/hadir"><button type="submit">${t(lang, 'Daftar Hadir')}</button></form>`
+      : '';
+    const butangUbah = boleh ? `<a class="btn btn-secondary" href="/admin/temujanji/${r.id}/ubah">${t(lang, 'Ubah')}</a>` : '';
+    const butangBatal = boleh
+      ? `<form method="post" action="/admin/temujanji/${r.id}/batal" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Batalkan temujanji ') + r.nama + '?'))});"><button type="submit" class="btn-danger">${t(lang, 'Batal')}</button></form>`
+      : '';
+    return `
+    <div class="card" style="padding:14px;">
+      <div style="display:flex;justify-content:space-between;align-items:flex-start;gap:8px;">
+        <div><b style="font-size:1.05rem;">${escapeHtml(fmtMasa12(String(r.masa)))}</b> &middot; <b>${escapeHtml(String(r.nama))}</b></div>
+        <span class="${lencana.kelas}"${lencana.gaya ? ` style="${lencana.gaya}"` : ''}>${t(lang, lencana.teks)}</span>
+      </div>
+      <div class="muted" style="margin-top:4px;">${escapeHtml(telPapar)}${r.doktor_nama ? ' &middot; ' + escapeHtml(String(r.doktor_nama)) : ''}</div>
+      ${r.catatan ? `<div class="muted" style="margin-top:2px;">${escapeHtml(String(r.catatan))}</div>` : ''}
+      ${boleh ? `<div class="actions">${butangWa}${butangHadir}${butangUbah}${butangBatal}</div>` : ''}
+    </div>`;
+  };
+
+  const kumpul = (senarai: any[]): string => {
+    const ikutTarikh = new Map<string, any[]>();
+    for (const r of senarai) {
+      const k = String(r.tarikh);
+      if (!ikutTarikh.has(k)) ikutTarikh.set(k, []);
+      ikutTarikh.get(k)!.push(r);
+    }
+    return [...ikutTarikh.entries()].map(([tarikh, item]) => `<h3 style="margin:16px 0 8px;">${escapeHtml(fmtTarikhTemujanji(lang, tarikh))} <span class="muted">(${item.length})</span></h3>${item.map(kad).join('')}`).join('');
+  };
+
+  let kandungan: string;
+  if (lepas) {
+    const mundur = [...rows].reverse();
+    kandungan = `
+      <h2>${t(lang, 'Temujanji Lepas (14 hari)')}</h2>
+      ${mundur.length ? kumpul(mundur) : `<p class="muted">${t(lang, 'Tiada temujanji dalam 14 hari lepas.')}</p>`}
+      <p class="top-link"><a href="/admin/temujanji">${t(lang, 'Kembali ke temujanji akan datang')}</a></p>`;
+  } else {
+    const hariNi = rows.filter((r: any) => r.tarikh === hariIni);
+    const akanDatang = rows.filter((r: any) => r.tarikh > hariIni);
+    kandungan = `
+      <h2>${t(lang, 'Hari Ini')} (${hariNi.length})</h2>
+      ${hariNi.length ? hariNi.map(kad).join('') : `<p class="muted">${t(lang, 'Tiada temujanji hari ini.')}</p>`}
+      <h2>${t(lang, 'Akan Datang')}</h2>
+      ${akanDatang.length ? kumpul(akanDatang) : `<p class="muted">${t(lang, 'Tiada temujanji akan datang.')}</p>`}
+      <p class="top-link"><a href="/admin/temujanji?lepas=1">${t(lang, 'Lihat temujanji 14 hari lepas')}</a></p>`;
+  }
+
+  // Mesej kejayaan ringkas (senarai putih — nilai lain diabaikan).
+  const ok = c.req.query('ok') || '';
+  const noHadir = /^\d{1,6}$/.test(c.req.query('hadir') || '') ? c.req.query('hadir') : '';
+  const notis = noHadir
+    ? `${t(lang, '✅ Pesakit sudah didaftar hadir. No. giliran: #')}${noHadir}`
+    : ({ baharu: '✅ Temujanji disimpan.', kemaskini: '✅ Temujanji dikemas kini.', batal: '✅ Temujanji dibatalkan.' } as Record<string, string>)[ok];
+  const notisHtml = notis ? `<div class="info-strip" style="color:var(--brand);font-weight:700;">${noHadir ? notis : escapeHtml(t(lang, notis))}</div>` : '';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
+    ${notisHtml}
+    <a class="btn" href="/admin/temujanji/baharu" style="display:block;text-align:center;margin:0 0 14px;">${t(lang, '+ Temujanji Baharu')}</a>
+    ${kandungan}
+    ${waTandaSnippet()}
+  `;
+  return c.html(page({ title: t(lang, 'Temujanji'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path + (lepas ? '?lepas=1' : '')) }));
+});
+
+adminRoute.get('/admin/temujanji/baharu', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const body = borangTemujanjiHtml({
+    lang, namaKlinik: tetapan.nama_klinik, tajuk: t(lang, 'Temujanji Baharu'), action: '/admin/temujanji', butang: t(lang, 'Simpan Temujanji'),
+    nilai: nilaiTemujanjiKosong(), ralat: null, doktor: await doktorUntukTemujanji(db, ''), hariIni: hariIniMy(),
+  });
+  return c.html(page({ title: t(lang, 'Temujanji Baharu'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/temujanji', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const hariIni = hariIniMy();
+  const { nilai, ralat } = await bacaBorangTemujanji(c, hariIni);
+  if (ralat) {
+    const body = borangTemujanjiHtml({
+      lang, namaKlinik: tetapan.nama_klinik, tajuk: t(lang, 'Temujanji Baharu'), action: '/admin/temujanji', butang: t(lang, 'Simpan Temujanji'),
+      nilai, ralat, doktor: await doktorUntukTemujanji(db, nilai.doktorIdRaw), hariIni,
+    });
+    return c.html(page({ title: t(lang, 'Temujanji Baharu'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, '/admin/temujanji/baharu') }), 400);
+  }
+  const doktorId = await sahkanDoktorTemujanji(db, nilai.doktorIdRaw);
+  // Elak rekod berganda bila butang ditekan dua kali / borang dihantar semula:
+  // orang yang sama, tarikh & masa sama, masih dijadual -> tidak ditambah lagi.
+  await db`
+    INSERT INTO temujanji (nama, no_telefon, tarikh, masa, doktor_id, catatan)
+    SELECT ${nilai.nama}::text, ${nilai.no_telefon}::text, ${nilai.tarikh}::date, ${nilai.masa}::time, ${doktorId}::int, ${nilai.catatan}::text
+    WHERE NOT EXISTS (
+      SELECT 1 FROM temujanji
+      WHERE status = 'dijadual' AND tarikh = ${nilai.tarikh}::date AND masa = ${nilai.masa}::time
+        AND no_telefon = ${nilai.no_telefon}::text AND lower(btrim(nama)) = lower(btrim(${nilai.nama}::text))
+    )`;
+  return c.redirect('/admin/temujanji?ok=baharu', 303);
+});
+
+adminRoute.get('/admin/temujanji/:id/ubah', async (c) => {
+  const id = c.req.param('id');
+  if (!ID_TEMUJANJI_SAH.test(id)) return c.redirect('/admin/temujanji', 303);
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const hariIni = hariIniMy();
+  const r = (await db`SELECT id, nama, no_telefon, tarikh::text AS tarikh, to_char(masa, 'HH24:MI') AS masa, doktor_id, catatan FROM temujanji WHERE id = ${parseInt(id, 10)} AND status = 'dijadual' AND tarikh >= ${hariIni}::date`)[0] as any;
+  if (!r) return c.redirect('/admin/temujanji', 303);
+  const nilai: NilaiTemujanji = { nama: String(r.nama), no_telefon: String(r.no_telefon), tarikh: String(r.tarikh), masa: String(r.masa), doktorIdRaw: r.doktor_id ? String(r.doktor_id) : '', catatan: String(r.catatan || '') };
+  const body = borangTemujanjiHtml({
+    lang, namaKlinik: tetapan.nama_klinik, tajuk: t(lang, 'Ubah Temujanji'), action: `/admin/temujanji/${id}`, butang: t(lang, 'Simpan Perubahan'),
+    nilai, ralat: null, doktor: await doktorUntukTemujanji(db, nilai.doktorIdRaw), hariIni,
+  });
+  return c.html(page({ title: t(lang, 'Ubah Temujanji'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/temujanji/:id', async (c) => {
+  const id = c.req.param('id');
+  if (!ID_TEMUJANJI_SAH.test(id)) return c.redirect('/admin/temujanji', 303);
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const hariIni = hariIniMy();
+  const { nilai, ralat } = await bacaBorangTemujanji(c, hariIni);
+  if (ralat) {
+    const body = borangTemujanjiHtml({
+      lang, namaKlinik: tetapan.nama_klinik, tajuk: t(lang, 'Ubah Temujanji'), action: `/admin/temujanji/${id}`, butang: t(lang, 'Simpan Perubahan'),
+      nilai, ralat, doktor: await doktorUntukTemujanji(db, nilai.doktorIdRaw), hariIni,
+    });
+    return c.html(page({ title: t(lang, 'Ubah Temujanji'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, `/admin/temujanji/${id}/ubah`) }), 400);
+  }
+  const doktorId = await sahkanDoktorTemujanji(db, nilai.doktorIdRaw);
+  const kemas = await db`
+    UPDATE temujanji SET nama = ${nilai.nama}::text, no_telefon = ${nilai.no_telefon}::text, tarikh = ${nilai.tarikh}::date, masa = ${nilai.masa}::time, doktor_id = ${doktorId}::int, catatan = ${nilai.catatan}::text
+    WHERE id = ${parseInt(id, 10)} AND status = 'dijadual' RETURNING id`;
+  // Tarikh/masa mungkin berubah -> butang WhatsApp kembali hijau (peringatan baharu perlu dihantar).
+  if (kemas.length) { try { await db`DELETE FROM wa_dihantar WHERE kunci = ${'temujanji:' + id}`; } catch { /* jadual penanda belum wujud — tiada apa untuk dipadam */ } }
+  return c.redirect('/admin/temujanji?ok=kemaskini', 303);
+});
+
+adminRoute.post('/admin/temujanji/:id/batal', async (c) => {
+  const id = c.req.param('id');
+  if (ID_TEMUJANJI_SAH.test(id)) {
+    const db = sql(c.env);
+    await db`UPDATE temujanji SET status = 'batal' WHERE id = ${parseInt(id, 10)} AND status = 'dijadual'`;
+  }
+  return c.redirect('/admin/temujanji?ok=batal', 303);
+});
+
+// Daftar hadir: pesakit sampai pada hari temujanji -> terus dapat nombor giliran
+// (sama seperti pendaftaran biasa). Status 'hadir' dituntut dahulu secara atomik
+// supaya tekan dua kali / dua staf serentak tidak menghasilkan dua nombor.
+adminRoute.post('/admin/temujanji/:id/hadir', async (c) => {
+  const id = c.req.param('id');
+  if (!ID_TEMUJANJI_SAH.test(id)) return c.redirect('/admin/temujanji', 303);
+  const idNum = parseInt(id, 10);
+  const db = sql(c.env);
+  const hariIni = hariIniMy();
+  const tuntut = await db`UPDATE temujanji SET status = 'hadir' WHERE id = ${idNum} AND status = 'dijadual' AND tarikh = ${hariIni}::date RETURNING id, nama, no_telefon`;
+  if (!tuntut.length) return c.redirect('/admin/temujanji', 303);
+  const tj = tuntut[0] as any;
+  try {
+    const nama = String(tj.nama).trim();
+    const wa = nomborWaSah(tj.no_telefon);
+    const tempatan = wa && wa.startsWith('60') ? '0' + wa.slice(2) : wa;
+    // Profil sedia ada (format no. telefon boleh berbeza: 012-..., 6012..., +6012...)
+    let profil = wa
+      ? ((await db`SELECT id, nama, no_telefon, COALESCE(no_kp, '') AS no_kp, COALESCE(alamat, '') AS alamat FROM pesakit_profil WHERE regexp_replace(no_telefon, '[^0-9]', '', 'g') IN (${wa}, ${tempatan}) ORDER BY id ASC LIMIT 1`)[0] as any)
+      : undefined;
+    if (!profil) {
+      // Profil baharu — tiada maklumat peribadi lain diisi (staf boleh lengkapkan kemudian).
+      profil = (await db`
+        INSERT INTO pesakit_profil (token, nama, no_kp, alamat, no_telefon)
+        VALUES (${crypto.randomUUID()}, ${nama}, '', '', ${String(tj.no_telefon)})
+        ON CONFLICT (no_telefon) DO UPDATE SET nama = pesakit_profil.nama
+        RETURNING id, nama, no_telefon, COALESCE(no_kp, '') AS no_kp, COALESCE(alamat, '') AS alamat`)[0] as any;
+    }
+    // Profil milik ahli keluarga lain (nama berbeza, telefon sama): jangan salin IC/alamat orang lain.
+    const orangSama = String(profil.nama).trim().toLowerCase() === nama.toLowerCase();
+    const sama = await db`
+      SELECT id, no_giliran FROM pesakit_giliran
+      WHERE no_telefon = ${String(profil.no_telefon)} AND lower(btrim(nama)) = lower(btrim(${nama}))
+        AND status IN ('menunggu', 'dipanggil')
+        AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+      ORDER BY dicipta_pada DESC LIMIT 1`;
+    let giliranId: number;
+    let noGiliran: number;
+    if (sama.length) {
+      giliranId = (sama[0] as any).id as number;
+      noGiliran = (sama[0] as any).no_giliran as number;
+    } else {
+      const baru = await ambilNomborGiliran(db, { id: profil.id as number, nama, no_telefon: String(profil.no_telefon), no_kp: orangSama ? String(profil.no_kp) : '', alamat: orangSama ? String(profil.alamat) : '' });
+      giliranId = baru.id;
+      noGiliran = baru.noGiliran;
+    }
+    await db`UPDATE temujanji SET giliran_id = ${giliranId}::int WHERE id = ${idNum}`;
+    return c.redirect(`/admin/temujanji?hadir=${noGiliran}`, 303);
+  } catch (e) {
+    // Gagal separuh jalan -> pulihkan status supaya staf boleh cuba lagi.
+    try { await db`UPDATE temujanji SET status = 'dijadual', giliran_id = NULL WHERE id = ${idNum}`; } catch { /* abaikan */ }
+    throw e;
+  }
 });
 
 adminRoute.get('/admin/ubat', async (c) => {

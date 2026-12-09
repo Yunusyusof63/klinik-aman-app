@@ -1240,7 +1240,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
 
 // Kiraan giliran atomik (bukan COUNT(*) biasa) supaya dua pesakit yang ambil
 // giliran serentak (cth. dalam saat yang sama) tak boleh dapat no. yang sama.
-async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }, jangkaanTibaMinit: number | null = null) {
+export async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }, jangkaanTibaMinit: number | null = null) {
   const kaunterRows = await db`
     INSERT INTO giliran_kaunter (tarikh, seterusnya)
     VALUES (((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date, 1)
