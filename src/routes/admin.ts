@@ -3,11 +3,12 @@ import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
-import { buatSijilMcPdf } from '../pdf';
+import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
+import { TOKEN_MC_SAH } from '../pesanwa';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPenghantar, balikAdminSelamat } from '../telefon';
-import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
+import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, kelasWaSemua, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 
@@ -1792,7 +1793,7 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
   const db = sql(c.env);
   const noResit = c.req.param('noResit');
   const rows = await db`
-    SELECT b.jumlah_rm, b.kaedah, b.dicipta_pada, g.nama, g.no_telefon
+    SELECT b.giliran_id, b.jumlah_rm, b.kaedah, b.dicipta_pada, g.nama, g.no_telefon
     FROM bayaran b
     JOIN pesakit_giliran g ON g.id = b.giliran_id
     WHERE b.no_resit = ${noResit}
@@ -1802,22 +1803,28 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
   }
   const r = rows[0] as any;
   const url = new URL(c.req.url);
-  const pautanResit = `${url.protocol}//${url.host}/resit/${noResit}`;
-  const mesej = lang === 'en'
-    ? `Hi ${r.nama}, here is your payment receipt at ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, Receipt No.: ${noResit}). View/download the receipt at: ${pautanResit}`
-    : `Salam ${r.nama}, berikut resit pembayaran anda di ${tetapan.nama_klinik} (RM ${Number(r.jumlah_rm).toFixed(2)}, No. Resit: ${noResit}). Lihat/muat turun resit di: ${pautanResit}`;
-  const pautanWa = `https://wa.me/${noTelefonWa(r.no_telefon)}?text=${encodeURIComponent(mesej)}`;
+  // Sijil cuti sakit untuk lawatan yang sama (jika sudah dijana) dihantar
+  // SEKALI dalam mesej yang sama dengan resit ini.
+  const mc = await muatMcLawatan(db, r.giliran_id);
+  const dok = binaPautanWaDokumen({
+    lang, origin: `${url.protocol}//${url.host}`, nama: r.nama, namaKlinik: tetapan.nama_klinik,
+    noWa: noTelefonWa(r.no_telefon),
+    resit: { noResit, jumlahRm: Number(r.jumlah_rm) }, mc,
+  });
   const waSudah = await muatWaDihantar(db);
-  const kunciResitWa = ('resit:' + noResit.toLowerCase().replace(/[^a-z0-9_-]/g, '_')).slice(0, 60);
+  const kunciSemua = [dok.kunciUtama, ...dok.kunciLain];
+  const labelWa = mc ? t(lang, '📲 Hantar Resit + Sijil Cuti Sakit ke WhatsApp') : t(lang, '📲 Hantar Resit ke WhatsApp Pelanggan');
   const body = `
     <h1>${t(lang, 'Resit Berjaya Dijana')}</h1>
     <div class="card" style="text-align:center;">
       <p><b>${escapeHtml(r.nama)}</b></p>
       <p class="muted">${t(lang, 'No. Resit: ')}${escapeHtml(noResit)}</p>
       <p style="font-size:1.3rem;font-weight:700;color:var(--brand);">RM ${Number(r.jumlah_rm).toFixed(2)}</p>
+      ${mc ? `<p class="muted">${t(lang, 'Sijil cuti sakit lawatan ini turut dihantar bersama:')} ${mc.bilanganHari} ${t(lang, 'hari')}</p>` : ''}
       <div class="actions">
-        <a class="btn${kelasWa(waSudah, kunciResitWa)}" ${atrWa(kunciResitWa)} href="${pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${t(lang, '📲 Hantar Resit ke WhatsApp Pelanggan')}</a>
+        <a class="btn${kelasWaSemua(waSudah, kunciSemua)}" ${atrWa(dok.kunciUtama, dok.kunciLain)} href="${dok.pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${labelWa}</a>
         <a class="btn btn-secondary" href="/resit/${noResit}" target="_blank" rel="noopener">${t(lang, 'Lihat / Muat Turun Resit (PDF)')}</a>
+        ${mc ? `<a class="btn btn-secondary" href="/sijil/${mc.token}" target="_blank" rel="noopener">${t(lang, 'Lihat Sijil Cuti Sakit (PDF)')}</a>` : ''}
       </div>
     </div>
     <p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali ke Dashboard')}</a></p>
@@ -1911,27 +1918,59 @@ adminRoute.post('/admin/mc/:id', async (c) => {
   const mulaDate = new Date(tarikhMula + 'T00:00:00');
   const akhirDate = new Date(mulaDate);
   akhirDate.setDate(akhirDate.getDate() + bilanganHari - 1);
-  const fmt = (d: Date) => new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(d);
 
-  await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${namaDoktor}, ${doktorId})`;
+  const masuk = await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${namaDoktor}, ${doktorId}) RETURNING token::text AS token`;
+  // Bawa admin ke skrin pengesahan (bukan terus buka PDF) supaya sijil boleh
+  // terus dihantar ke WhatsApp pesakit, bersama resit jika sudah ada bayaran.
+  return c.redirect(`/admin/mc-berjaya/${(masuk[0] as any).token}`);
+});
 
-  const pdfBytes = await buatSijilMcPdf({
-    tetapan,
-    namaPesakit,
-    noKp,
-    tarikhMula: fmt(mulaDate),
-    tarikhAkhir: fmt(akhirDate),
-    bilanganHari,
-    catatan,
-    namaDoktor,
-    tarikhCetak: fmt(new Date()),
+// Skrin pengesahan lepas sijil cuti sakit dijana: satu butang WhatsApp yang
+// bawa sijil + resit bayaran lawatan yang sama (jika ada).
+adminRoute.get('/admin/mc-berjaya/:token', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const token = c.req.param('token');
+  const tidakJumpa = () => c.html(page({ title: t(lang, 'Sijil Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Sijil tidak dijumpai.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }), 404);
+  if (!TOKEN_MC_SAH.test(token)) return tidakJumpa();
+  const rows = await db`
+    SELECT m.id, m.giliran_id, m.nama_pesakit, m.bilangan_hari, m.tarikh_mula::text AS mula, m.tarikh_akhir::text AS akhir, g.no_telefon
+    FROM sijil_mc m LEFT JOIN pesakit_giliran g ON g.id = m.giliran_id
+    WHERE m.token = ${token}::uuid`;
+  if (rows.length === 0) return tidakJumpa();
+  const r = rows[0] as any;
+  const url = new URL(c.req.url);
+  const resit = r.giliran_id ? await muatResitLawatan(db, r.giliran_id) : null;
+  const dok = binaPautanWaDokumen({
+    lang, origin: `${url.protocol}//${url.host}`, nama: r.nama_pesakit, namaKlinik: tetapan.nama_klinik,
+    noWa: noTelefonWa(r.no_telefon || ''),
+    resit, mc: { id: Number(r.id), token, bilanganHari: Number(r.bilangan_hari), mula: r.mula, akhir: r.akhir },
   });
-  return new Response(pdfBytes, {
-    headers: {
-      'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="sijil-mc-${id}.pdf"`,
-    },
-  });
+  const waSudah = await muatWaDihantar(db);
+  const kunciSemua = [dok.kunciUtama, ...dok.kunciLain];
+  const fmt = (d: string) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(d + 'T00:00:00'));
+  const bolehWa = !!(r.no_telefon && String(r.no_telefon).replace(/\D/g, '').length >= 9);
+  const body = `
+    <h1>${t(lang, 'Sijil Cuti Sakit Berjaya Dijana')}</h1>
+    <div class="card" style="text-align:center;">
+      <p><b>${escapeHtml(r.nama_pesakit)}</b></p>
+      <p class="muted">${Number(r.bilangan_hari)} ${t(lang, 'hari')}: ${escapeHtml(fmt(r.mula))} – ${escapeHtml(fmt(r.akhir))}</p>
+      ${resit
+        ? `<p class="muted">${t(lang, 'Resit bayaran turut dihantar bersama: ')}${escapeHtml(resit.noResit)} (RM ${resit.jumlahRm.toFixed(2)})</p>`
+        : `<p class="muted">${t(lang, 'Belum ada bayaran direkod untuk lawatan ini. Mesej hanya membawa sijil — rekod bayaran dahulu jika mahu resit dihantar sekali.')}</p>`}
+      <div class="actions">
+        ${bolehWa
+          ? `<a class="btn${kelasWaSemua(waSudah, kunciSemua)}" ${atrWa(dok.kunciUtama, dok.kunciLain)} href="${dok.pautanWa}" target="_blank" rel="noopener" style="background:#25D366;border-color:#1ebe57;color:#fff;">${resit ? t(lang, '📲 Hantar Sijil + Resit ke WhatsApp') : t(lang, '📲 Hantar Sijil ke WhatsApp')}</a>`
+          : `<p class="muted">${t(lang, 'Tiada no. telefon pesakit untuk WhatsApp.')}</p>`}
+        <a class="btn btn-secondary" href="/sijil/${token}" target="_blank" rel="noopener">${t(lang, 'Lihat Sijil Cuti Sakit (PDF)')}</a>
+        ${resit ? `<a class="btn btn-secondary" href="/resit/${resit.noResit}" target="_blank" rel="noopener">${t(lang, 'Lihat / Muat Turun Resit (PDF)')}</a>` : (r.giliran_id ? `<a class="btn btn-secondary" href="/admin/bayaran/${r.giliran_id}">${t(lang, 'Rekod Bayaran / Resit')}</a>` : '')}
+      </div>
+    </div>
+    <p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali ke Dashboard')}</a></p>
+    ${waTandaSnippet()}
+  `;
+  return c.html(page({ title: t(lang, 'Sijil Cuti Sakit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.get('/admin/tetapan', async (c) => {

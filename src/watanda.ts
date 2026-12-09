@@ -32,8 +32,15 @@ export function kelasWa(sudah: Set<string> | undefined, kunci: string): string {
   return sudah && sudah.has(kunci) ? ' wa-sudah' : '';
 }
 
-export function atrWa(kunci: string): string {
-  return `data-wa="${kunci}" onclick="tandaWa(this)"`;
+// Kelas merah hanya jika SEMUA kunci sudah ditanda (butang gabungan).
+export function kelasWaSemua(sudah: Set<string> | undefined, kunci: string[]): string {
+  return sudah && kunci.length > 0 && kunci.every((k) => sudah.has(k)) ? ' wa-sudah' : '';
+}
+
+// lain: kunci tambahan yang turut ditanda bila butang ini ditekan (cth. mesej
+// gabungan resit + sijil cuti sakit — kedua-duanya dianggap sudah dihantar).
+export function atrWa(kunci: string, lain: string[] = []): string {
+  return `data-wa="${kunci}"${lain.length ? ` data-wa-lain="${lain.join(',')}"` : ''} onclick="tandaWa(this)"`;
 }
 
 export function waTandaSnippet(): string {
@@ -41,9 +48,15 @@ export function waTandaSnippet(): string {
 <script>
 function tandaWa(el){
   var k = el.getAttribute('data-wa'); if (!k) return;
-  var semua = document.querySelectorAll('[data-wa]');
-  for (var i = 0; i < semua.length; i++) { if (semua[i].getAttribute('data-wa') === k) semua[i].classList.add('wa-sudah'); }
-  try { fetch('/admin/wa-dihantar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ kunci: k }), keepalive: true }); } catch (e) {}
+  var kunci = [k].concat((el.getAttribute('data-wa-lain') || '').split(',').filter(Boolean));
+  for (var n = 0; n < kunci.length; n++) {
+    (function (kk) {
+      var semua = document.querySelectorAll('[data-wa]');
+      for (var i = 0; i < semua.length; i++) { if (semua[i].getAttribute('data-wa') === kk && !semua[i].getAttribute('data-wa-lain')) semua[i].classList.add('wa-sudah'); }
+      try { fetch('/admin/wa-dihantar', { method:'POST', headers:{'Content-Type':'application/json'}, body: JSON.stringify({ kunci: kk }), keepalive: true }); } catch (e) {}
+    })(kunci[n]);
+  }
+  el.classList.add('wa-sudah');
 }
 </script>`;
 }

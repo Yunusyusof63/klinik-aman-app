@@ -4,7 +4,8 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml, avatarKlinikHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
 import { pilihTelefonKabur } from '../ickabur';
-import { buatResitPdf } from '../pdf';
+import { buatResitPdf, buatSijilMcPdf } from '../pdf';
+import { TOKEN_MC_SAH } from '../pesanwa';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
 import { pasangAppHtml } from '../pasangapp';
@@ -34,6 +35,46 @@ giliranRoute.get('/resit/:noResit', async (c) => {
     headers: {
       'Content-Type': 'application/pdf',
       'Content-Disposition': `inline; filename="resit-${noResit}.pdf"`,
+    },
+  });
+});
+
+// Pautan sijil cuti sakit awam (tiada login) — dikongsi ke WhatsApp pesakit
+// bersama resit. Dokumen perubatan, jadi dikenal pasti dengan token rawak
+// (UUID) — BUKAN id berjujukan yang boleh diteka.
+giliranRoute.get('/sijil/:token', async (c) => {
+  const token = c.req.param('token');
+  const tidakJumpa = () => new Response('Sijil tidak dijumpai atau pautan tidak sah. / Certificate not found or invalid link.', {
+    status: 404,
+    headers: { 'Content-Type': 'text/plain; charset=utf-8', 'Cache-Control': 'private, no-store', 'X-Robots-Tag': 'noindex, nofollow' },
+  });
+  if (!TOKEN_MC_SAH.test(token)) return tidakJumpa();
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const rows = await db`
+    SELECT id, nama_pesakit, no_kp, tarikh_mula::text AS mula, tarikh_akhir::text AS akhir, bilangan_hari, catatan, nama_doktor, dicipta_pada
+    FROM sijil_mc WHERE token = ${token}::uuid`;
+  if (rows.length === 0) return tidakJumpa();
+  const r = rows[0] as any;
+  const fmt = (d: Date) => new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(d);
+  const pdfBytes = await buatSijilMcPdf({
+    tetapan,
+    namaPesakit: r.nama_pesakit,
+    noKp: r.no_kp || '',
+    tarikhMula: fmt(new Date(r.mula + 'T00:00:00')),
+    tarikhAkhir: fmt(new Date(r.akhir + 'T00:00:00')),
+    bilanganHari: Number(r.bilangan_hari),
+    catatan: r.catatan || '',
+    namaDoktor: r.nama_doktor || tetapan.nama_doktor,
+    tarikhCetak: fmt(new Date(r.dicipta_pada)),
+  });
+  return new Response(pdfBytes, {
+    headers: {
+      'Content-Type': 'application/pdf',
+      'Content-Disposition': `inline; filename="sijil-cuti-sakit-${r.id}.pdf"`,
+      'Cache-Control': 'private, no-store',
+      'X-Robots-Tag': 'noindex, nofollow',
+      'Referrer-Policy': 'no-referrer',
     },
   });
 });
