@@ -41,7 +41,7 @@ export function binaPautanWaDokumen(o: {
 }): { mesej: string; pautanWa: string; kunciUtama: string; kunciLain: string[] } {
   const resit: DokResit | null = o.resit ? { no: o.resit.noResit, jumlahRm: o.resit.jumlahRm, pautan: `${o.origin}/resit/${o.resit.noResit}` } : null;
   const mc: DokMc | null = o.mc
-    ? { bilanganHari: o.mc.bilanganHari, mula: fmtTarikhPendek(o.lang, o.mc.mula + 'T00:00:00'), akhir: fmtTarikhPendek(o.lang, o.mc.akhir + 'T00:00:00'), pautan: `${o.origin}/sijil/${o.mc.token}` }
+    ? { bilanganHari: o.mc.bilanganHari, mula: fmtTarikhPendek(o.lang, o.mc.mula + 'T00:00:00Z'), akhir: fmtTarikhPendek(o.lang, o.mc.akhir + 'T00:00:00Z'), pautan: `${o.origin}/sijil/${o.mc.token}` }
     : null;
   const mesej = binaMesejDokumen({ lang: o.lang, nama: o.nama, namaKlinik: o.namaKlinik, resit, mc });
   const kunci: string[] = [];

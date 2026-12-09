@@ -270,8 +270,7 @@ adminRoute.get('/admin', async (c) => {
     <div class="actions">
       <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
       <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(sedang.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
-      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Rekod Bayaran / Resit')}</a>
-      <a class="btn btn-secondary" href="/admin/mc/${sedang.id}">${t(lang, 'Jana Sijil Cuti Sakit')}</a>
+      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Bayaran / Resit / Cuti Sakit')}</a>
       <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">${t(lang, 'Rekod Perubatan')}</a>
     </div>
   ` : `<p class="muted" style="text-align:center;padding:20px 0;margin:0;">${t(lang, 'Tiada pesakit sedang dilayan.')}</p>`;
@@ -1728,15 +1727,31 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
-  const rows = await db`SELECT nama FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
+  const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
+  const adaResit = await muatResitLawatan(db, id);
+  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan);
+  const mesejRalat: Record<string, string> = {
+    jumlah: t(lang, 'Sila isi jumlah bayaran yang sah.'),
+    hari: t(lang, 'Bilangan hari cuti sakit tidak sah (1 hingga 365).'),
+    tarikh: t(lang, 'Tarikh mula cuti tidak sah.'),
+    kosong: t(lang, 'Tiada apa untuk dijana. Isi bayaran atau cuti sakit.'),
+  };
+  const ralat = mesejRalat[c.req.query('ralat') || ''];
+  const labelJana = t(lang, 'Jana Resit');
+  const labelJanaMc = t(lang, 'Jana Resit dan Sijil');
   const body = `
-    <h1>${t(lang, 'Rekod Bayaran')}</h1>
+    <h1>${t(lang, 'Bayaran, Resit dan Cuti Sakit')}</h1>
     <div class="card">
       <p><b>${escapeHtml(nama)}</b></p>
-      <form method="post" action="/admin/bayaran/${id}">
+      ${ralat ? `<p style="color:var(--danger);font-weight:600;">${ralat}</p>` : ''}
+      <form method="post" action="/admin/bayaran/${escapeHtml(id)}">
+        <h2 style="font-size:1.05rem;margin:4px 0 0;">${t(lang, 'Bayaran / Resit')}</h2>
+        ${adaResit ? `<p class="muted">${t(lang, 'Resit sudah direkod untuk lawatan ini: ')}${escapeHtml(adaResit.noResit)} (RM ${adaResit.jumlahRm.toFixed(2)}). ${t(lang, 'Kosongkan jumlah jika tidak mahu resit baharu.')}</p>` : ''}
         <label>${t(lang, 'Jumlah (RM)')}</label>
-        <input name="jumlah_rm" type="number" step="0.01" min="0" required />
+        <input name="jumlah_rm" type="number" step="0.01" min="0" inputmode="decimal" ${adaResit ? '' : 'required'} />
         <label>${t(lang, 'Kaedah Bayaran')}</label>
         <select name="kaedah">
           <option value="tunai">${t(lang, 'Tunai')}</option>
@@ -1744,12 +1759,43 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
           <option value="kad">${t(lang, 'Kad')}</option>
           <option value="e-wallet">${t(lang, 'E-Wallet')}</option>
         </select>
-        <button type="submit">${t(lang, 'Jana Resit')}</button>
+
+        <h2 style="font-size:1.05rem;margin:18px 0 0;">${t(lang, 'Cuti Sakit')}</h2>
+        <p class="muted" style="margin:2px 0 0;">${t(lang, 'Biarkan kosong jika tiada cuti sakit.')}</p>
+        <label>${t(lang, 'Bilangan Hari Cuti Sakit')}</label>
+        <input id="mc_hari" name="bilangan_hari" type="number" min="1" max="365" step="1" inputmode="numeric" placeholder="${t(lang, 'cth. 2')}" />
+        <div id="mc_lain">
+          <label>${t(lang, 'Tarikh Mula Cuti')}</label>
+          <input name="tarikh_mula" type="date" value="${hariIni}" />
+          <label>${t(lang, 'Nama Pesakit')}</label>
+          <input name="nama_pesakit" value="${escapeHtml(nama)}" />
+          <label>${t(lang, 'No. Kad Pengenalan (pilihan)')}</label>
+          <input name="no_kp" value="${escapeHtml(noKpSedia)}" />
+          ${pilihanDoktor}
+          <label>${t(lang, 'Catatan (pilihan)')}</label>
+          <textarea name="catatan" rows="2"></textarea>
+        </div>
+        <button id="btn_jana" type="submit">${labelJana}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a> &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a></p>
+    <script>
+    (function () {
+      var hari = document.getElementById('mc_hari');
+      var lain = document.getElementById('mc_lain');
+      var btn = document.getElementById('btn_jana');
+      var teksBiasa = ${JSON.stringify(labelJana)}, teksMc = ${JSON.stringify(labelJanaMc)};
+      function kemaskini() {
+        var ada = hari.value.trim() !== '';
+        lain.style.display = ada ? '' : 'none';
+        btn.textContent = ada ? teksMc : teksBiasa;
+      }
+      hari.addEventListener('input', kemaskini);
+      kemaskini();
+    })();
+    </script>
   `;
-  return c.html(page({ title: t(lang, 'Rekod Bayaran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Bayaran, Resit dan Cuti Sakit'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // No. resit bersiri "KA001", "KA002", ... (dulu guna RST+timestamp; resit
@@ -1770,18 +1816,56 @@ async function janaNoResitSeterusnya(db: ReturnType<typeof sql>): Promise<string
 }
 
 adminRoute.post('/admin/bayaran/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const id = c.req.param('id');
   const form = await c.req.formData();
-  const jumlahRm = parseFloat(String(form.get('jumlah_rm') || '0'));
+  const balik = (kod: string) => c.redirect(`/admin/bayaran/${encodeURIComponent(id)}?ralat=${kod}`);
+  const jumlahTeks = String(form.get('jumlah_rm') || '').trim();
   const kaedah = String(form.get('kaedah') || 'tunai');
-  const rows = await db`SELECT nama, no_telefon FROM pesakit_giliran WHERE id = ${id}`;
-  const nama = rows[0] ? (rows[0] as any).nama : '';
-  const noResit = await janaNoResitSeterusnya(db);
-  await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
-  // Lepas rekod bayaran, bawa admin ke skrin pengesahan (bukan terus buka
-  // PDF) supaya admin boleh terus tekan butang "Hantar ke WhatsApp".
-  return c.redirect(`/admin/resit/${noResit}`);
+  const hariTeks = String(form.get('bilangan_hari') || '').trim();
+  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
+  if (rows.length === 0) return c.redirect('/admin');
+
+  // Bahagian kosong = tidak dijana. Semua semakan DAHULU, baru simpan apa-apa.
+  const adaResit = await muatResitLawatan(db, id);
+  const mahuBayar = jumlahTeks !== '';
+  const mahuMc = hariTeks !== '';
+  if (!mahuBayar && !mahuMc) return balik(adaResit ? 'kosong' : 'jumlah');
+  if (!mahuBayar && !adaResit) return balik('jumlah');
+  let jumlahRm = 0;
+  if (mahuBayar) {
+    jumlahRm = parseFloat(jumlahTeks);
+    if (!Number.isFinite(jumlahRm) || jumlahRm < 0) return balik('jumlah');
+  }
+  const bilanganHari = mahuMc ? parseInt(hariTeks, 10) : 0;
+  const tarikhMula = String(form.get('tarikh_mula') || '');
+  if (mahuMc) {
+    if (!(bilanganHari >= 1 && bilanganHari <= 365)) return balik('hari');
+    if (!/^\d{4}-\d{2}-\d{2}$/.test(tarikhMula) || Number.isNaN(new Date(tarikhMula + 'T00:00:00Z').getTime())) return balik('tarikh');
+  }
+
+  let noResit = '';
+  if (mahuBayar) {
+    noResit = await janaNoResitSeterusnya(db);
+    await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
+  }
+  let tokenMc = '';
+  if (mahuMc) {
+    tokenMc = await simpanSijilMc(db, tetapan, {
+      giliranId: id,
+      namaPesakit: String(form.get('nama_pesakit') || '').trim() || String((rows[0] as any).nama || ''),
+      noKp: String(form.get('no_kp') || ''),
+      tarikhMula,
+      bilanganHari,
+      catatan: String(form.get('catatan') || ''),
+      doktorIdRaw: String(form.get('doktor_id') || '').trim(),
+    });
+  }
+  // Satu skrin pengesahan dengan satu butang WhatsApp: resit sahaja (tiada cuti
+  // sakit), atau resit + sijil bila cuti sakit diisi. Hanya sijil (bayaran
+  // sudah direkod sebelum ini) -> skrin sijil.
+  return c.redirect(noResit ? `/admin/resit/${noResit}` : `/admin/mc-berjaya/${tokenMc}`);
 });
 
 // Skrin pengesahan lepas resit dijana — paparkan ringkasan + butang buka
@@ -1833,15 +1917,10 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
   return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
-adminRoute.get('/admin/mc/:id', async (c) => {
-  const tetapan = await getTetapan(c.env);
-  const lang = getLang(c);
-  const db = sql(c.env);
-  const id = c.req.param('id');
-  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
-  const nama = rows[0] ? (rows[0] as any).nama : '';
-  const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
-  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+// Dropdown doktor untuk borang sijil cuti sakit — cadang doktor mengikut
+// syif semasa (jika ditetapkan). Dipakai oleh borang gabungan bayaran + cuti sakit
+// dan borang sijil asal.
+async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any): Promise<string> {
   const senaraiDoktor = await db`SELECT id, nama, syif_mula, syif_akhir FROM doktor WHERE aktif = true ORDER BY nama ASC`;
 
   // Cadangkan doktor secara automatik ikut waktu semasa (syif), jika ada ditetapkan.
@@ -1870,6 +1949,40 @@ adminRoute.get('/admin/mc/:id', async (c) => {
          <option value="" ${doktorDicadang ? '' : 'selected'}>${escapeHtml(tetapan.nama_doktor)} ${t(lang, '(lalai — tetapan klinik)')}</option>
        </select>`
     : '';
+  return pilihanDoktor;
+}
+
+// Simpan sijil cuti sakit untuk satu lawatan; pulangkan token awamnya.
+async function simpanSijilMc(db: any, tetapan: any, p: {
+  giliranId: string; namaPesakit: string; noKp: string; tarikhMula: string;
+  bilanganHari: number; catatan: string; doktorIdRaw: string;
+}): Promise<string> {
+  let namaDoktor = tetapan.nama_doktor;
+  let doktorId: number | null = null;
+  if (p.doktorIdRaw) {
+    const dRows = await db`SELECT id, nama FROM doktor WHERE id = ${p.doktorIdRaw} AND aktif = true`;
+    if (dRows.length > 0) {
+      namaDoktor = (dRows[0] as any).nama;
+      doktorId = (dRows[0] as any).id;
+    }
+  }
+  const mulaDate = new Date(p.tarikhMula + 'T00:00:00Z');
+  const akhirDate = new Date(mulaDate);
+  akhirDate.setUTCDate(akhirDate.getUTCDate() + p.bilanganHari - 1);
+  const masuk = await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${p.giliranId}, ${p.namaPesakit}, ${p.noKp}, ${p.tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${p.bilanganHari}, ${p.catatan}, ${namaDoktor}, ${doktorId}) RETURNING token::text AS token`;
+  return (masuk[0] as any).token;
+}
+
+adminRoute.get('/admin/mc/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const id = c.req.param('id');
+  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
+  const nama = rows[0] ? (rows[0] as any).nama : '';
+  const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
+  const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
+  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan);
   const body = `
     <h1>${t(lang, 'Jana Sijil Cuti Sakit')}</h1>
     <div class="card">
@@ -1898,31 +2011,21 @@ adminRoute.post('/admin/mc/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
   const form = await c.req.formData();
-  const namaPesakit = String(form.get('nama_pesakit') || '');
-  const noKp = String(form.get('no_kp') || '');
-  const tarikhMula = String(form.get('tarikh_mula') || '');
   const bilanganHari = parseInt(String(form.get('bilangan_hari') || '1'), 10);
-  const catatan = String(form.get('catatan') || '');
-  const doktorIdRaw = String(form.get('doktor_id') || '').trim();
-
-  let namaDoktor = tetapan.nama_doktor;
-  let doktorId: number | null = null;
-  if (doktorIdRaw) {
-    const dRows = await db`SELECT id, nama FROM doktor WHERE id = ${doktorIdRaw} AND aktif = true`;
-    if (dRows.length > 0) {
-      namaDoktor = (dRows[0] as any).nama;
-      doktorId = (dRows[0] as any).id;
-    }
-  }
-
-  const mulaDate = new Date(tarikhMula + 'T00:00:00');
-  const akhirDate = new Date(mulaDate);
-  akhirDate.setDate(akhirDate.getDate() + bilanganHari - 1);
-
-  const masuk = await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${id}, ${namaPesakit}, ${noKp}, ${tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${bilanganHari}, ${catatan}, ${namaDoktor}, ${doktorId}) RETURNING token::text AS token`;
+  const tarikhMula = String(form.get('tarikh_mula') || '');
+  if (!(bilanganHari >= 1 && bilanganHari <= 365) || !/^\d{4}-\d{2}-\d{2}$/.test(tarikhMula)) return c.redirect(`/admin/mc/${id}`);
+  const token = await simpanSijilMc(db, tetapan, {
+    giliranId: id,
+    namaPesakit: String(form.get('nama_pesakit') || ''),
+    noKp: String(form.get('no_kp') || ''),
+    tarikhMula,
+    bilanganHari,
+    catatan: String(form.get('catatan') || ''),
+    doktorIdRaw: String(form.get('doktor_id') || '').trim(),
+  });
   // Bawa admin ke skrin pengesahan (bukan terus buka PDF) supaya sijil boleh
   // terus dihantar ke WhatsApp pesakit, bersama resit jika sudah ada bayaran.
-  return c.redirect(`/admin/mc-berjaya/${(masuk[0] as any).token}`);
+  return c.redirect(`/admin/mc-berjaya/${token}`);
 });
 
 // Skrin pengesahan lepas sijil cuti sakit dijana: satu butang WhatsApp yang
@@ -1949,7 +2052,7 @@ adminRoute.get('/admin/mc-berjaya/:token', async (c) => {
   });
   const waSudah = await muatWaDihantar(db);
   const kunciSemua = [dok.kunciUtama, ...dok.kunciLain];
-  const fmt = (d: string) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(d + 'T00:00:00'));
+  const fmt = (d: string) => new Intl.DateTimeFormat(lang === 'en' ? 'en-GB' : 'ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(new Date(d + 'T00:00:00Z'));
   const bolehWa = !!(r.no_telefon && String(r.no_telefon).replace(/\D/g, '').length >= 9);
   const body = `
     <h1>${t(lang, 'Sijil Cuti Sakit Berjaya Dijana')}</h1>
