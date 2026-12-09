@@ -1289,20 +1289,70 @@ giliranRoute.post('/giliran', async (c) => {
   const token = profilRows[0].token as string;
   const profilId = profilRows[0].id as number;
 
-  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat }, jangkaanTibaMinit);
+  // Elak nombor berganda: orang yang SAMA (no. telefon + nama sama) yang masih
+  // ada giliran aktif hari ini terus dibawa ke tiketnya — cth. butang daftar
+  // ditekan dua kali, atau borang dihantar semula. Ahli keluarga lain (nama
+  // berbeza, telefon sama) tetap dapat nombor baharu.
+  const sama = await db`
+    SELECT id FROM pesakit_giliran
+    WHERE no_telefon = ${no_telefon}
+      AND lower(btrim(nama)) = lower(btrim(${nama}))
+      AND status IN ('menunggu', 'dipanggil')
+      AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+    ORDER BY dicipta_pada DESC LIMIT 1
+  `;
+  let giliranId: number;
+  if (sama.length > 0) {
+    giliranId = (sama[0] as any).id as number;
+  } else {
+    giliranId = (await ambilNomborGiliran(db, { id: profilId, nama, no_telefon, no_kp, alamat }, jangkaanTibaMinit)).id;
+  }
 
+  // POST-Redirect-GET: tiket dipaparkan melalui GET supaya bila halaman dimuat
+  // semula (pelayar buang tab, tarik untuk refresh, buka semula dari WhatsApp)
+  // tiada amaran "Confirm Form Resubmission" — dan menekan "Continue" tidak lagi
+  // menghantar borang sekali lagi (yang dulu mengambil nombor giliran baharu).
+  return c.redirect(`/p/${token}/tiket/${giliranId}?baru=1`, 303);
+});
+
+// Tiket pesakit selepas daftar / ambil nombor (sasaran redirect POST di atas).
+// Paparan sama seperti keputusan POST dahulu (nombor terus kelihatan, tidak
+// "gated"), tetapi melalui GET jadi selamat dimuat semula. Status sebenar
+// dipaparkan — tiket yang sudah selesai terus papar skrin selesai.
+giliranRoute.get('/p/:token/tiket/:id', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const token = c.req.param('token');
+  const id = c.req.param('id');
+  const db = sql(c.env);
+  const profilRows = await db`SELECT id, nama, no_telefon FROM pesakit_profil WHERE token = ${token}`;
+  if (profilRows.length === 0) {
+    return c.html(page({ title: t(lang, 'Tidak Dijumpai'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: `<p style="text-align:center;">${t(lang, 'Pautan tidak sah. Sila daftar semula di ')}<a href="/giliran">${t(lang, 'sini')}</a>.</p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }), 404);
+  }
+  const profil = profilRows[0] as any;
+  if (!/^\d{1,12}$/.test(id)) return c.redirect(`/p/${token}`, 302);
+  const rows = await db`
+    SELECT no_giliran, nama, status, jangkaan_tiba_minit FROM pesakit_giliran
+    WHERE id = ${id} AND (profil_id = ${profil.id} OR no_telefon = ${profil.no_telefon})
+  `;
+  if (rows.length === 0) return c.redirect(`/p/${token}`, 302);
+  const r = rows[0] as any;
+  const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
+  const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
+  const baki = Math.max(0, r.no_giliran - sedangDilayan);
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
+  const baru = c.req.query('baru') === '1';
   const body = `
-    <p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${r.status === 'selesai' ? '' : `<p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(r.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>`}
+    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
     ${pasangAppHtml(lang)}
-    <div class="card" style="text-align:center;">
+    ${baru ? `<div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
-    </div>
+    </div>` : ''}
   `;
   return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, manifestToken: token, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -1398,17 +1448,12 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
     LIMIT 1
   `;
   if (aktif.length > 0) {
-    return c.redirect(`/p/${token}`);
+    return c.redirect(`/p/${token}`, 303);
   }
 
-  const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
-
-  const body = `
-    <p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
-    ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
-    ${banerDoktorTiadaHtml(tetapan, lang)}
-  `;
-  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  const { id } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
+  // POST-Redirect-GET (lihat catatan di POST /giliran): tiada "Confirm Form Resubmission".
+  return c.redirect(`/p/${token}/tiket/${id}`, 303);
 });
 
 // JSON ringkas untuk skrin "Semak Status Giliran" poll setiap beberapa saat
