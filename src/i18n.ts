@@ -569,6 +569,22 @@ const KAMUS: Record<string, string> = {
   "Kehadiran hari ini lengkap. Terima kasih!": "Attendance for today is complete. Thank you!",
   "Tip: tambah halaman ini ke skrin utama telefon (menu pelayar → Tambah ke skrin utama) supaya satu ketukan terus ke sini.": "Tip: add this page to your phone home screen (browser menu → Add to Home screen) to get here with one tap.",
   "Tanda kehadiran rakan sekerja / lihat senarai": "Mark a colleague's attendance / view the list",
+  "Tetapkan Lokasi Klinik": "Set Clinic Location",
+  "Lokasi klinik belum ditetapkan. Minta admin utama tetapkan.": "Clinic location is not set yet. Ask the main admin to set it.",
+  "Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.": "Clinic location is not set yet — set it once, while you are at the clinic.",
+  "Berdiri di dalam klinik, kemudian tekan butang di bawah. Telefon akan simpan lokasi ini sebagai lokasi klinik.": "Stand inside the clinic, then tap the button below. This phone will save its current position as the clinic location.",
+  "Staf mesti berada dalam ": "Staff must be within ",
+  " m dari lokasi ini untuk tanda kehadiran.": " m of this location to mark attendance.",
+  "Lokasi sedia ada akan diganti.": "The existing location will be replaced.",
+  "📍 Saya di klinik sekarang — Tetapkan Lokasi": "📍 I am at the clinic now — Set Location",
+  "Menyimpan...": "Saving...",
+  "GPS kurang tepat (± ": "GPS not accurate enough (± ",
+  " m). Pergi ke tempat terbuka atau dekat tingkap, kemudian cuba lagi.": " m). Move to an open area or near a window, then try again.",
+  "Cuba lagi": "Try again",
+  "Lokasi klinik disimpan. Staf boleh tanda kehadiran sekarang.": "Clinic location saved. Staff can now mark attendance.",
+  "Akses lokasi disekat untuk pelayar ini. Buka Tetapan telefon → Aplikasi → pelayar anda (Chrome) → Kebenaran → Lokasi → Benarkan, kemudian cuba lagi.": "Location access is blocked for this browser. Open phone Settings → Apps → your browser (Chrome) → Permissions → Location → Allow, then try again.",
+  "Telefon tidak dapat kesan lokasi. Hidupkan \"Lokasi\" di panel pantas (tarik skrin dari atas), kemudian cuba lagi.": "The phone cannot detect its location. Turn on \"Location\" in the quick panel (swipe down from the top), then try again.",
+  "Tetapkan semula lokasi klinik": "Reset clinic location",
 };
 
 export function t(lang: Lang, teksBm: string): string {

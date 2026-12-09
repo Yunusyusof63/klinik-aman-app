@@ -234,7 +234,7 @@ adminRoute.get('/admin', async (c) => {
   `,
         db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`,
         db`SELECT COUNT(*)::int AS n FROM temujanji WHERE status = 'dijadual' AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`,
-        db`SELECT k.masa_masuk, k.masa_keluar FROM admin_sesi s LEFT JOIN admin_staff st ON st.id = s.staff_id JOIN kehadiran k ON k.nama_staff = COALESCE(st.nama, ${NAMA_ADMIN_UTAMA}) AND k.tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date WHERE s.token = ${getCookie(c, 'admin_sesi') || ''} LIMIT 1`,
+        db`SELECT (s.staff_id IS NULL) AS pemilik, k.masa_masuk, k.masa_keluar FROM admin_sesi s LEFT JOIN admin_staff st ON st.id = s.staff_id LEFT JOIN kehadiran k ON k.nama_staff = COALESCE(st.nama, ${NAMA_ADMIN_UTAMA}) AND k.tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date WHERE s.token = ${getCookie(c, 'admin_sesi') || ''} LIMIT 1`,
       ],
       { readOnly: true }
     ),
@@ -358,7 +358,7 @@ adminRoute.get('/admin', async (c) => {
       <div class="dash2-pulse">${ikon2.nadi}</div>
     </div>
 
-    ${kadKehadiranSayaHtml(lang, rekodKehadiranSaya, tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null)}
+    ${kadKehadiranSayaHtml(lang, rekodKehadiranSaya, tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null, rekodKehadiranSaya?.pemilik === true)}
 
     <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -2016,19 +2016,23 @@ async function kenaliPengguna(c: any, db: any): Promise<PenggunaSemasa | null> {
 }
 
 const fmtMasaHadir = (tm: any): string => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
-type RekodSaya = { masa_masuk: any; masa_keluar: any } | null | undefined;
+type RekodSaya = { masa_masuk: any; masa_keluar: any; pemilik?: boolean } | null | undefined;
 const tindakanSeterusnya = (r: RekodSaya): 'masuk' | 'keluar' | null => (!r || !r.masa_masuk ? 'masuk' : (!r.masa_keluar ? 'keluar' : null));
 
 // Kad ringkas di papan pemuka: status hari ini + satu butang menuju halaman "Kehadiran Saya".
-function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolean): string {
+function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolean, pemilik: boolean): string {
   const tindakan = tindakanSeterusnya(r);
   const lencana = tindakan === 'masuk'
     ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
     : tindakan === 'keluar'
       ? `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasaHadir(r!.masa_masuk)}</span>`
       : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(r!.masa_masuk)} &ndash; ${fmtMasaHadir(r!.masa_keluar)}</span>`;
+  // Lokasi klinik belum ditetapkan: admin utama dapat butang terus ke halaman tetapkan lokasi;
+  // staf diminta hubungi admin utama (hanya admin utama boleh tetapkan).
   const butang = !lokasiDitetapkan
-    ? `<span class="muted" style="font-size:.8rem;">${t(lang, 'Lokasi klinik belum ditetapkan')}</span>`
+    ? (pemilik
+      ? `<a class="btn" href="/admin/kehadiran/lokasi" style="margin:0;padding:14px 22px;font-size:1.05rem;">${t(lang, 'Tetapkan Lokasi Klinik')}</a>`
+      : `<span class="muted" style="font-size:.8rem;">${t(lang, 'Lokasi klinik belum ditetapkan. Minta admin utama tetapkan.')}</span>`)
     : tindakan
       ? `<a class="btn" href="/admin/kehadiran/saya" style="margin:0;padding:14px 22px;font-size:1.05rem;">${tindakan === 'masuk' ? t(lang, 'Tanda Masuk') : t(lang, 'Tanda Keluar')}</a>`
       : '';
@@ -2038,8 +2042,89 @@ function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolea
         <div><b>${t(lang, 'Kehadiran Saya')}</b><br/>${lencana}</div>
         ${butang}
       </div>
+      ${!lokasiDitetapkan && pemilik ? `<p class="muted" style="font-size:.8rem;margin:10px 0 0;">${t(lang, 'Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.')}</p>` : ''}
     </div>`;
 }
+
+const MESEJ_LOKASI_DISEKAT = (lang: Lang) => t(lang, 'Akses lokasi disekat untuk pelayar ini. Buka Tetapan telefon → Aplikasi → pelayar anda (Chrome) → Kebenaran → Lokasi → Benarkan, kemudian cuba lagi.');
+const MESEJ_LOKASI_MATI = (lang: Lang) => t(lang, 'Telefon tidak dapat kesan lokasi. Hidupkan "Lokasi" di panel pantas (tarik skrin dari atas), kemudian cuba lagi.');
+
+// Tetapkan lokasi klinik satu ketukan (admin utama sahaja): berdiri di klinik, tekan butang, GPS telefon disimpan.
+adminRoute.use('/admin/kehadiran/lokasi', requireOwner);
+
+adminRoute.get('/admin/kehadiran/lokasi', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const ada = tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null;
+  const ralat = c.req.query('ralat') === 'tiada_gps' ? t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.') : '';
+  const T = {
+    cari: t(lang, 'Mencari lokasi anda...'),
+    simpan: t(lang, 'Menyimpan...'),
+    kurang1: t(lang, 'GPS kurang tepat (± '),
+    kurang2: t(lang, ' m). Pergi ke tempat terbuka atau dekat tingkap, kemudian cuba lagi.'),
+    semula: t(lang, 'Cuba lagi'),
+    gagal: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
+    disekat: MESEJ_LOKASI_DISEKAT(lang),
+    takHidup: MESEJ_LOKASI_MATI(lang),
+    tiadaGps: t(lang, 'Peranti ini tidak menyokong GPS. Sila guna peranti lain.'),
+  };
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin/kehadiran/saya">${t(lang, 'Kembali')}</a></p>
+    ${ralat ? `<p style="color:var(--danger);font-weight:700;">${ralat}</p>` : ''}
+    <div class="card" style="text-align:center;">
+      <h2 style="margin-top:0;">${t(lang, 'Tetapkan Lokasi Klinik')}</h2>
+      <p>${t(lang, 'Berdiri di dalam klinik, kemudian tekan butang di bawah. Telefon akan simpan lokasi ini sebagai lokasi klinik.')}</p>
+      <p class="muted">${t(lang, 'Staf mesti berada dalam ')}${Number(tetapan.radius_meter)}${t(lang, ' m dari lokasi ini untuk tanda kehadiran.')}</p>
+      ${ada ? `<p class="muted">${t(lang, 'Lokasi sedia ada akan diganti.')}</p>` : ''}
+      <p id="gps-status" class="muted" style="min-height:2.6em;"></p>
+      <form id="borang-lokasi" method="post" action="/admin/kehadiran/lokasi">
+        <input type="hidden" name="lat" id="in-lat" />
+        <input type="hidden" name="lng" id="in-lng" />
+        <button id="btn-lokasi" type="button" style="width:100%;padding:26px 12px;font-size:1.3rem;">${t(lang, '📍 Saya di klinik sekarang — Tetapkan Lokasi')}</button>
+      </form>
+    </div>
+    <script>
+      (function () {
+        var S = document.getElementById('gps-status'), B = document.getElementById('btn-lokasi');
+        var T = ${JSON.stringify(T)};
+        var menghantar = false;
+        B.addEventListener('click', function () {
+          if (menghantar) return;
+          if (!navigator.geolocation) { S.textContent = T.tiadaGps; S.style.color = 'var(--danger)'; return; }
+          B.disabled = true; S.style.color = ''; S.textContent = T.cari;
+          navigator.geolocation.getCurrentPosition(function (p) {
+            var a = Math.round(p.coords.accuracy || 0);
+            if (a > 150) { S.textContent = T.kurang1 + a + T.kurang2; S.style.color = 'var(--danger)'; B.disabled = false; return; }
+            menghantar = true; S.textContent = T.simpan; B.textContent = T.simpan;
+            document.getElementById('in-lat').value = p.coords.latitude;
+            document.getElementById('in-lng').value = p.coords.longitude;
+            document.getElementById('borang-lokasi').submit();
+          }, function (e) {
+            var k = e && e.code;
+            S.textContent = k === 1 ? T.disekat : (k === 2 ? T.takHidup : T.gagal);
+            S.style.color = 'var(--danger)'; B.disabled = false;
+          }, { enableHighAccuracy: true, timeout: 20000, maximumAge: 0 });
+        });
+      })();
+    </script>
+  `;
+  return c.html(page({ title: t(lang, 'Tetapkan Lokasi Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/kehadiran/lokasi', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const lat = parseFloat(String(form.get('lat') || ''));
+  const lng = parseFloat(String(form.get('lng') || ''));
+  if (!Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180 || (lat === 0 && lng === 0)) {
+    return c.redirect('/admin/kehadiran/lokasi?ralat=tiada_gps', 303);
+  }
+  const latBulat = Math.round(lat * 1e6) / 1e6;
+  const lngBulat = Math.round(lng * 1e6) / 1e6;
+  await db`UPDATE tetapan_klinik SET lokasi_lat = ${latBulat}, lokasi_lng = ${lngBulat} WHERE id = 1`;
+  return c.redirect('/admin/kehadiran/saya?ok=lokasi', 303);
+});
 
 adminRoute.get('/admin/kehadiran/saya', async (c) => {
   const tetapan = await getTetapan(c.env);
@@ -2061,7 +2146,7 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
       : t(lang, 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.'),
     lokasi_belum_ditetapkan: t(lang, 'Lokasi klinik belum ditetapkan oleh admin. Tidak boleh tanda kehadiran sehingga lokasi ditetapkan.'),
   };
-  const notis = ok === 'masuk' ? `✅ ${t(lang, 'Masuk direkodkan.')}` : ok === 'keluar' ? `✅ ${t(lang, 'Keluar direkodkan.')}` : '';
+  const notis = ok === 'masuk' ? `✅ ${t(lang, 'Masuk direkodkan.')}` : ok === 'keluar' ? `✅ ${t(lang, 'Keluar direkodkan.')}` : ok === 'lokasi' ? `✅ ${t(lang, 'Lokasi klinik disimpan. Staf boleh tanda kehadiran sekarang.')}` : '';
 
   const status = tindakan === 'masuk'
     ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
@@ -2070,7 +2155,8 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
       : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(rekod!.masa_masuk)} &ndash; ${fmtMasaHadir(rekod!.masa_keluar)}</span>`;
 
   const butangUtama = !lokasiDitetapkan
-    ? `<p style="color:var(--danger);font-weight:700;">${mesejRalat.lokasi_belum_ditetapkan}</p>`
+    ? `<p style="color:var(--danger);font-weight:700;">${pengguna.staffId === null ? t(lang, 'Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.') : mesejRalat.lokasi_belum_ditetapkan}</p>`
+      + (pengguna.staffId === null ? `<a class="btn" href="/admin/kehadiran/lokasi" style="display:block;width:100%;box-sizing:border-box;padding:22px 12px;font-size:1.3rem;">${t(lang, 'Tetapkan Lokasi Klinik')}</a>` : '')
     : tindakan === null
       ? `<p style="color:var(--brand);font-weight:700;font-size:1.1rem;">&#10003; ${t(lang, 'Kehadiran hari ini lengkap. Terima kasih!')}</p>`
       : `<p id="gps-status" class="muted" style="min-height:2.6em;">${t(lang, 'Mencari lokasi anda...')}</p>
@@ -2148,6 +2234,7 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
     </div>
     <p class="muted" style="text-align:center;font-size:.85rem;">${t(lang, 'Tip: tambah halaman ini ke skrin utama telefon (menu pelayar → Tambah ke skrin utama) supaya satu ketukan terus ke sini.')}</p>
     <p class="top-link" style="text-align:center;"><a href="/admin/kehadiran">${t(lang, 'Tanda kehadiran rakan sekerja / lihat senarai')}</a></p>
+    ${pengguna.staffId === null && lokasiDitetapkan ? `<p class="top-link" style="text-align:center;font-size:.85rem;"><a href="/admin/kehadiran/lokasi">${t(lang, 'Tetapkan semula lokasi klinik')}</a></p>` : ''}
     ${skrip}
   `;
   return c.html(page({ title: t(lang, 'Kehadiran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
@@ -2755,8 +2842,8 @@ adminRoute.get('/admin/tetapan', async (c) => {
           document.getElementById('lokasi_lng').value = pos.coords.longitude.toFixed(6);
           btn.disabled = false;
           btn.textContent = teksAsal;
-        }, function () {
-          alert(${JSON.stringify(t(lang, 'Gagal dapatkan lokasi GPS. Sila benarkan akses lokasi di telefon/pelayar anda.'))});
+        }, function (e) {
+          alert(e && e.code === 1 ? ${JSON.stringify(MESEJ_LOKASI_DISEKAT(lang))} : e && e.code === 2 ? ${JSON.stringify(MESEJ_LOKASI_MATI(lang))} : ${JSON.stringify(t(lang, 'Gagal dapatkan lokasi GPS. Sila benarkan akses lokasi di telefon/pelayar anda.'))});
           btn.disabled = false;
           btn.textContent = teksAsal;
         }, { enableHighAccuracy: true, timeout: 10000 });
