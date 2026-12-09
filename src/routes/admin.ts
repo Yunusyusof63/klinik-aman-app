@@ -1971,8 +1971,21 @@ async function simpanSijilMc(db: any, tetapan: any, p: {
   const mulaDate = new Date(p.tarikhMula + 'T00:00:00Z');
   const akhirDate = new Date(mulaDate);
   akhirDate.setUTCDate(akhirDate.getUTCDate() + p.bilanganHari - 1);
-  const masuk = await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id) VALUES (${p.giliranId}, ${p.namaPesakit}, ${p.noKp}, ${p.tarikhMula}, ${akhirDate.toISOString().slice(0, 10)}, ${p.bilanganHari}, ${p.catatan}, ${namaDoktor}, ${doktorId}) RETURNING token::text AS token`;
-  return (masuk[0] as any).token;
+  // No. siri bersiri "MC001", "MC002", ... (sama gaya no. resit KA…). Dijana dalam
+  // INSERT yang sama; indeks unik menahan pertindihan, kalau berlaga kita cuba lagi.
+  const tarikhAkhir = akhirDate.toISOString().slice(0, 10);
+  for (let cuba = 0; ; cuba++) {
+    try {
+      const masuk = await db`INSERT INTO sijil_mc (giliran_id, nama_pesakit, no_kp, tarikh_mula, tarikh_akhir, bilangan_hari, catatan, nama_doktor, doktor_id, no_sijil)
+        VALUES (${p.giliranId}, ${p.namaPesakit}, ${p.noKp}, ${p.tarikhMula}, ${tarikhAkhir}, ${p.bilanganHari}, ${p.catatan}, ${namaDoktor}, ${doktorId},
+          (SELECT 'MC' || lpad((coalesce(max(substring(no_sijil from 3)::int), 0) + 1)::text, 3, '0') FROM sijil_mc WHERE no_sijil ~ '^MC[0-9]+$'))
+        RETURNING token::text AS token`;
+      return (masuk[0] as any).token;
+    } catch (e: any) {
+      if (e?.code === '23505' && cuba < 4) continue;
+      throw e;
+    }
+  }
 }
 
 adminRoute.get('/admin/mc/:id', async (c) => {

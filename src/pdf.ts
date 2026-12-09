@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFFont, type PDFImage, type PDFPage } from 'pdf-lib';
 import type { TetapanKlinik } from './db';
 
 // Cuba benamkan logo klinik ke dalam PDF — terima URL data: (base64) atau
@@ -54,6 +54,18 @@ function lukisLogoKlinik(page: PDFPage, logo: PDFImage, lebarMuka: number, y: nu
   return y - LOGO_TINGGI - 6;
 }
 
+// No. siri di penjuru ATAS KANAN (label kecil kelabu + nombor tebal). Gaya sama
+// untuk resit ("No. Resit") dan sijil cuti sakit ("No. Sijil").
+function lukisNoSiri(page: PDFPage, label: string, nombor: string, font: PDFFont, bold: PDFFont, jidarKanan: number): void {
+  if (!nombor) return;
+  const kanan = page.getWidth() - jidarKanan;
+  const atas = page.getHeight();
+  const wLabel = font.widthOfTextAtSize(label, 8);
+  page.drawText(label, { x: kanan - wLabel, y: atas - 30, size: 8, font, color: rgb(0.45, 0.45, 0.45) });
+  const wNo = bold.widthOfTextAtSize(nombor, 13);
+  page.drawText(nombor, { x: kanan - wNo, y: atas - 45, size: 13, font: bold, color: rgb(0.06, 0.32, 0.2) });
+}
+
 export async function buatResitPdf(opts: {
   tetapan: TetapanKlinik;
   noResit: string;
@@ -80,8 +92,10 @@ export async function buatResitPdf(opts: {
     y -= size + 8;
   };
 
+  lukisNoSiri(page, 'No. Resit', opts.noResit, font, bold, 40);
   const logo = await embedLogoKlinik(doc, opts.tetapan);
   if (logo) y = lukisLogoKlinik(page, logo, lebarMuka, y);
+  else y -= 22; // tanpa logo: turunkan sedikit supaya nama klinik tak bertembung dengan no. siri
 
   draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
@@ -89,7 +103,6 @@ export async function buatResitPdf(opts: {
   y -= 10;
   draw('RESIT RASMI', { size: 13, f: bold, center: true });
   y -= 4;
-  draw(`No. Resit: ${opts.noResit}`);
   draw(`Tarikh: ${opts.tarikh}`);
   draw(`Nama Pesakit: ${opts.nama}`);
   draw(`Kaedah Bayaran: ${opts.kaedah}`);
@@ -113,12 +126,13 @@ export async function buatSijilMcPdf(opts: {
   catatan: string;
   namaDoktor: string;
   tarikhCetak: string;
+  noSijil?: string;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
   // Logo klinik di bahagian atas (sama seperti resit). Muka surat dipanjangkan
   // seukuran logo supaya ruang cop/tandatangan di bawah tidak terpotong.
   const logo = await embedLogoKlinik(doc, opts.tetapan);
-  const tambahan = logo ? LOGO_TINGGI + 6 : 0;
+  const tambahan = logo ? LOGO_TINGGI + 6 : 22; // tanpa logo: ruang kecil supaya nama klinik tak bertembung dengan no. siri
   const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -135,7 +149,9 @@ export async function buatSijilMcPdf(opts: {
     y -= size + 10;
   };
 
+  lukisNoSiri(page, 'No. Sijil', opts.noSijil || '', font, bold, 50);
   if (logo) y = lukisLogoKlinik(page, logo, 595, y);
+  else y -= 22;
 
   draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });

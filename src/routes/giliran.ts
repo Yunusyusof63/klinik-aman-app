@@ -52,13 +52,16 @@ giliranRoute.get('/sijil/:token', async (c) => {
   const tetapan = await getTetapan(c.env);
   const db = sql(c.env);
   const rows = await db`
-    SELECT id, nama_pesakit, no_kp, tarikh_mula::text AS mula, tarikh_akhir::text AS akhir, bilangan_hari, catatan, nama_doktor, dicipta_pada
+    SELECT id, no_sijil, nama_pesakit, no_kp, tarikh_mula::text AS mula, tarikh_akhir::text AS akhir, bilangan_hari, catatan, nama_doktor, dicipta_pada
     FROM sijil_mc WHERE token = ${token}::uuid`;
   if (rows.length === 0) return tidakJumpa();
   const r = rows[0] as any;
   const fmt = (d: Date) => new Intl.DateTimeFormat('ms-MY', { dateStyle: 'medium', timeZone: 'Asia/Kuala_Lumpur' }).format(d);
+  // No. siri "MC001"; kalau belum ada (rekod terlalu baharu), guna id supaya sentiasa ada nombor.
+  const noSijil: string = r.no_sijil || 'MC' + String(r.id).padStart(3, '0');
   const pdfBytes = await buatSijilMcPdf({
     tetapan,
+    noSijil,
     namaPesakit: r.nama_pesakit,
     noKp: r.no_kp || '',
     tarikhMula: fmt(new Date(r.mula + 'T00:00:00Z')),
@@ -71,7 +74,7 @@ giliranRoute.get('/sijil/:token', async (c) => {
   return new Response(pdfBytes, {
     headers: {
       'Content-Type': 'application/pdf',
-      'Content-Disposition': `inline; filename="sijil-cuti-sakit-${r.id}.pdf"`,
+      'Content-Disposition': `inline; filename="sijil-cuti-sakit-${noSijil}.pdf"`,
       'Cache-Control': 'private, no-store',
       'X-Robots-Tag': 'noindex, nofollow',
       'Referrer-Policy': 'no-referrer',
