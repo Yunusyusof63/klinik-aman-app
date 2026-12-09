@@ -7,7 +7,7 @@ import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPenghantar, balikAdminSelamat } from '../telefon';
-import { muatWaDihantar, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
+import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 
@@ -99,14 +99,14 @@ function pemilihPenghantarHtml(lang: Lang, senarai: string[], dipilih: string | 
 // Butang WhatsApp "terima kasih atas pendaftaran" untuk senarai admin. Pautan
 // wa.me membuka WhatsApp pada telefon admin dengan mesej siap ditulis — admin
 // tekan hantar. Nombor tak sah (data lama) papar nota, bukan butang rosak.
-function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah: Set<string> | undefined, penghantar: string | null): string {
+function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waMasa: Map<string, number> | undefined, terakhirMs: number | null, penghantar: string | null): string {
   const wa = nomborWaSah(noTelefon);
   if (!wa) return `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`;
   const noPapar = penghantar ? formatNoPapar(penghantar) : '';
   const mesej = lang === 'en'
     ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health.${noPapar ? ` For any questions, contact us on WhatsApp ${noPapar}.` : ''}`
     : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat.${noPapar ? ` Sebarang pertanyaan, hubungi kami di WhatsApp ${noPapar}.` : ''}`;
-  return `<a class="btn btn-secondary${kelasWa(waSudah, 'terima:' + wa)}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
+  return `<a class="btn btn-secondary${sudahDihantarUntukLawatan(waMasa, 'terima:' + wa, terakhirMs) ? ' wa-sudah' : ''}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
@@ -617,7 +617,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
   // ucapan Terima Kasih. Hari klinik bermula 7 pagi (sama seperti nombor giliran).
   const pelanggan = q
     ? await db`
-        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan,
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan, (extract(epoch FROM v.terakhir) * 1000)::bigint AS terakhir_ms,
                (v.terakhir IS NOT NULL AND (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date) AS hari_ini,
                CASE WHEN v.terakhir IS NULL THEN NULL
                     WHEN (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
@@ -629,7 +629,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
         ORDER BY COALESCE(v.terakhir, p.dicipta_pada) DESC, p.id DESC
       `
     : await db`
-        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan,
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan, (extract(epoch FROM v.terakhir) * 1000)::bigint AS terakhir_ms,
                (v.terakhir IS NOT NULL AND (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date) AS hari_ini,
                CASE WHEN v.terakhir IS NULL THEN NULL
                     WHEN (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
@@ -640,7 +640,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
         ORDER BY COALESCE(v.terakhir, p.dicipta_pada) DESC, p.id DESC
       `;
 
-  const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
+  const [waMasa, noWaKlinik] = await Promise.all([muatWaMasa(db), muatNoWaKlinik(db)]);
   const penghantar = pilihPenghantar(noWaKlinik, getCookie(c, 'wa_penghantar'));
   let kumpulan = '';
   const senarai = pelanggan.map((r: any) => {
@@ -656,7 +656,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
         <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}${terakhir}</span><br/>
-        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah, penghantar)}
+        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waMasa, r.terakhir_ms == null ? null : Number(r.terakhir_ms), penghantar)}
       </span>
     </div>
   `;
@@ -690,7 +690,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const p = rows[0] as any;
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${p.token}`;
-  const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
+  const [waSudah, waMasa, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatWaMasa(db), muatNoWaKlinik(db)]);
   const penghantar = pilihPenghantar(noWaKlinik, getCookie(c, 'wa_penghantar'));
   const lawatan = await db`
     SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
@@ -722,7 +722,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
       <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
       ${pemilihPenghantarHtml(lang, noWaKlinik, penghantar, '/admin/pelanggan/' + id)}
-      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah, penghantar)}
+      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waMasa, lawatan.length ? new Date(lawatan[0].dicipta_pada).getTime() : null, penghantar)}
       <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>
