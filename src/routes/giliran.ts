@@ -830,6 +830,35 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         if (overlayEl) overlayEl.style.display = 'none';
         try { document.title = judulAsal; } catch (e) {}
       }
+      // Hentikan pengumuman "dipanggil" yang sedang berjalan atau tertunda:
+      // matikan rantaian ulangan (siriUmum), potong suara telefon yang mungkin
+      // tersangkut dalam baris gilir pelayar semasa skrin tersembunyi (ia akan
+      // bersuara sendiri sebaik skrin kembali), dan hentikan fail audio.
+      function batalPengumuman() {
+        siriUmum++;
+        umumTertunda = false;
+        try { if ('speechSynthesis' in window) window.speechSynthesis.cancel(); } catch (e) {}
+        try { if (elLoceng) elLoceng.pause(); } catch (e) {}
+      }
+      // Pesakit kembali ke skrin ini selepas pengumuman dimainkan semasa skrin
+      // tersembunyi (bunyi mungkin disenyapkan pelayar). Ulang HANYA jika
+      // pelayan masih kata giliran ini sedang dipanggil — status dalam
+      // pembolehubah boleh lapuk kerana pemasa dilambatkan semasa skrin tutup,
+      // dan tanpa semakan ini nombor yang sudah ditanda selesai dipanggil semula.
+      function ulangJikaMasihDipanggil() {
+        batalPengumuman();
+        fetch('/giliran/status/' + id + '/json', { cache: 'no-store' }).then(function (r2) { return r2.json(); }).then(function (data) {
+          if (data && data.status === 'dipanggil') {
+            diag('ulang_panggil', 'masih dipanggil');
+            umumkanBunyiDipanggil();
+          } else {
+            diag('ulang_batal', (data && data.status) || 'tiada');
+            if (data && data.status && data.status !== 'dipanggil') tutupPanggilan();
+          }
+        }).catch(function () {
+          if (lastStatus === 'dipanggil') umumkanBunyiDipanggil();
+        });
+      }
       function bukaKunciBunyi(sertaiLoceng) {
         if (sertaiLoceng !== false) bukaKunciLoceng();
         try {
@@ -939,6 +968,13 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             if (data.status === 'dipanggil' && lastStatus === 'menunggu') {
               umumkanDipanggil();
             }
+            // Giliran sudah selesai / ditunda: hentikan sebarang pengumuman
+            // "dipanggil" yang masih tertunda atau tersangkut supaya tak
+            // dimainkan semula selepas itu.
+            if (data.status !== 'dipanggil' && lastStatus === 'dipanggil') {
+              batalPengumuman();
+              tutupPanggilan();
+            }
             if (data.status !== 'menunggu') {
               bakiWrap.style.display = 'none';
             }
@@ -1027,7 +1063,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         mintaWakeLock();
         if (umumTertunda) {
           umumTertunda = false;
-          if (lastStatus === 'dipanggil') umumkanBunyiDipanggil();
+          ulangJikaMasihDipanggil();
         }
         // Timer dilambatkan/dihentikan semasa skrin tutup — kejar status terkini serta-merta.
         if (intervalId) kemaskini();
