@@ -4,6 +4,7 @@
 //   2. Telegram  — mesej daripada bot klinik (token bot disimpan di Tetapan admin).
 import { buildPushPayload, type PushSubscription } from '@block65/webcrypto-web-push';
 import { sql, type Env } from './db';
+import { bilikSah, labelBilik } from './bilik';
 
 type Db = ReturnType<typeof sql>;
 
@@ -133,17 +134,22 @@ async function hantarKeTiket(env: Env, db: Db, giliranId: number | string, bina:
 // pesakit yang giliran sudah dekat (baki 3 — sama seperti amaran awal di skrin).
 export async function hantarPanggilan(env: Env, giliranId: number | string, urlAsas: string): Promise<void> {
   const db = sql(env);
-  const rows = await db`SELECT no_giliran FROM pesakit_giliran WHERE id = ${giliranId}`;
+  const rows = await db`SELECT no_giliran, bilik FROM pesakit_giliran WHERE id = ${giliranId}`;
   if (!rows.length) return;
   const { no_giliran } = rows[0] as any;
+  const bilik = bilikSah((rows[0] as any).bilik);
   const klinik = (((await db`SELECT nama_klinik FROM tetapan_klinik WHERE id = 1`)[0] as any)?.nama_klinik as string) || 'Klinik';
   const pautan = `${urlAsas}/giliran/status/${giliranId}`;
 
   await hantarKeTiket(env, db, giliranId, (b) => ({
     tajuk: b === 'en' ? `🔔 ${klinik} — your turn now!` : `🔔 ${klinik} — giliran anda sekarang!`,
-    mesej: b === 'en'
-      ? `No. ${no_giliran}, you are being called. Please come into the clinic.`
-      : `No. ${no_giliran}, anda dipanggil. Sila masuk ke klinik sekarang.`,
+    mesej: bilik
+      ? (b === 'en'
+        ? `No. ${no_giliran}, you are being called. Please go to ${labelBilik('en', bilik)}.`
+        : `No. ${no_giliran}, anda dipanggil. Sila masuk ke ${labelBilik('bm', bilik)} sekarang.`)
+      : (b === 'en'
+        ? `No. ${no_giliran}, you are being called. Please come into the clinic.`
+        : `No. ${no_giliran}, anda dipanggil. Sila masuk ke klinik sekarang.`),
     url: pautan,
     tag: 'giliran-' + giliranId,
   }));

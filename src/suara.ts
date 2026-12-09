@@ -73,15 +73,16 @@ function loceng(saat: number): Int16Array {
   return o;
 }
 
-function suaraNombor(bahasa: BahasaSuara, n: number): Int16Array | null {
+function suaraNombor(bahasa: BahasaSuara, n: number, bilik?: number): Int16Array | null {
   const kata = perkataanNombor(bahasa, n);
   if (!kata) return null;
-  const urutan = ['nombor', ...kata, 'frasa'];
+  // Dengan bilik: "nombor N, sila masuk bilik rawatan <bilik>" (cth. "... bilik rawatan dua").
+  const urutan = ['nombor', ...kata, 'frasa', ...(bilik ? [String(bilik)] : [])];
   const bahagian: Int16Array[] = [];
   urutan.forEach((kunci, i) => {
     const c = klip(bahasa + '/' + kunci);
     if (!c) throw new Error('klip tiada: ' + bahasa + '/' + kunci);
-    if (i > 0) bahagian.push(senyap(kunci === 'frasa' ? 0.28 : 0.07));
+    if (i > 0) bahagian.push(senyap(kunci === 'frasa' ? 0.28 : (bilik && i === urutan.length - 1 ? 0.14 : 0.07)));
     bahagian.push(c);
   });
   return gabung(bahagian);
@@ -116,8 +117,9 @@ function bungkusWav(pcm: Int16Array): Uint8Array {
  * Pengumuman penuh: loceng, "nombor N, sila masuk bilik rawatan", jeda, ulang sekali.
  * Mengembalikan fail WAV, atau null jika nombor di luar julat 1..999.
  */
-export function binaPengumuman(bahasa: BahasaSuara, n: number): Uint8Array | null {
-  const suara = suaraNombor(bahasa, n);
+export function binaPengumuman(bahasa: BahasaSuara, n: number, bilik?: number): Uint8Array | null {
+  if (bilik !== undefined && !(Number.isInteger(bilik) && bilik >= 1 && bilik <= 9)) return null;
+  const suara = suaraNombor(bahasa, n, bilik);
   if (!suara) return null;
   const sekali = [loceng(2.2), senyap(0.5), suara];
   return bungkusWav(gabung([...sekali, senyap(2.0), ...sekali]));
@@ -126,8 +128,9 @@ export function binaPengumuman(bahasa: BahasaSuara, n: number): Uint8Array | nul
 const KATA_DIGIT: Record<string, string> = { '1': 'satu', '2': 'dua', '3': 'tiga', '4': 'empat', '5': 'lima', '6': 'enam', '7': 'tujuh', '8': 'lapan', '9': 'sembilan' };
 
 /** Ayat pengumuman Bahasa Melayu bagi nombor 1..999, cth. "Nombor empat belas, sila masuk bilik rawatan." */
-export function teksPengumumanMs(n: number): string | null {
+export function teksPengumumanMs(n: number, bilik?: number): string | null {
   const kata = perkataanNombor('ms', n);
   if (!kata) return null;
-  return 'Nombor ' + kata.map((k) => KATA_DIGIT[k] || k).join(' ') + ', sila masuk bilik rawatan.';
+  if (bilik !== undefined && !(Number.isInteger(bilik) && bilik >= 1 && bilik <= 9)) return null;
+  return 'Nombor ' + kata.map((k) => KATA_DIGIT[k] || k).join(' ') + ', sila masuk bilik rawatan' + (bilik ? ' ' + KATA_DIGIT[String(bilik)] : '') + '.';
 }

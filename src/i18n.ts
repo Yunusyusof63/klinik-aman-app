@@ -584,6 +584,19 @@ const KAMUS: Record<string, string> = {
   "Akses lokasi disekat untuk pelayar ini. Buka Tetapan telefon → Aplikasi → pelayar anda (Chrome) → Kebenaran → Lokasi → Benarkan, kemudian cuba lagi.": "Location access is blocked for this browser. Open phone Settings → Apps → your browser (Chrome) → Permissions → Location → Allow, then try again.",
   "Telefon tidak dapat kesan lokasi. Hidupkan \"Lokasi\" di panel pantas (tarik skrin dari atas), kemudian cuba lagi.": "The phone cannot detect its location. Turn on \"Location\" in the quick panel (swipe down from the top), then try again.",
   "Tetapkan semula lokasi klinik": "Reset clinic location",
+  "Bilangan Bilik Rawatan": "Number of Treatment Rooms",
+  "Pilih 1 jika klinik hanya ada satu bilik — semuanya berjalan seperti biasa. Jika 2 atau lebih, butang Panggil akan minta pilih bilik, dan skrin TV, tiket pesakit, notifikasi serta suara akan menyebut \"Bilik\" yang dipilih.": "Choose 1 if the clinic has only one room — everything works as usual. With 2 or more, the Call button asks for a room, and the TV screen, patient ticket, notifications and voice announce the chosen \"Room\".",
+  "Panggil ke:": "Call to:",
+  "ke:": "to:",
+  "Tiada bilik": "No room",
+  "Sila pilih bilik untuk panggil pesakit.": "Please choose a room to call the patient.",
+  "sedang digunakan oleh": "is in use by",
+  "Tekan Selesai dahulu atau pilih bilik lain.": "Press Done first or choose another room.",
+  "baru sahaja digunakan. Sila cuba lagi.": "was just taken. Please try again.",
+  "Panggilan tidak dihantar. Sila cuba lagi.": "The call was not sent. Please try again.",
+  "Semua bilik sedang digunakan. Tekan Selesai pada salah satu dahulu.": "All rooms are in use. Press Done on one of them first.",
+  "Sila masuk ke": "Please go to",
+  "sekarang.": "now.",
 };
 
 export function t(lang: Lang, teksBm: string): string {

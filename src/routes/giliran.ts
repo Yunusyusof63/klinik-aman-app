@@ -9,6 +9,7 @@ import { TOKEN_MC_SAH } from '../pesanwa';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
 import { pasangAppHtml } from '../pasangapp';
+import { bilikN } from '../bilik';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
 
@@ -337,7 +338,7 @@ function labelJangkaanTiba(lang: Lang, minit: number | null | undefined): string
   return label[minit] || `≈${minit} ${lang === 'en' ? 'min' : 'minit'}`;
 }
 
-function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
+function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
   const lang = opts.lang;
   const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
   const selesai = opts.status === 'selesai';
@@ -408,7 +409,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         <h1 style="margin:10px 0 6px;font-size:2rem;color:#fff;">${t(lang, 'ANDA DIPANGGIL')}</h1>
         <p style="margin:0 0 4px;font-size:1.1rem;">${t(lang, 'Nombor giliran anda')}</p>
         <div style="font-size:5rem;font-weight:800;line-height:1.1;">${opts.noGiliran}</div>
-        <p style="margin:6px 0 22px;font-size:1.15rem;font-weight:700;">${t(lang, 'Sila masuk ke bilik rawatan sekarang.')}</p>
+        <p id="teks-masuk" style="margin:6px 0 22px;font-size:1.15rem;font-weight:700;">${t(lang, 'Sila masuk ke bilik rawatan sekarang.')}</p>
         <button type="button" id="btn-dengar-panggilan" style="width:100%;border:none;border-radius:14px;padding:18px;font-size:1.15rem;font-weight:800;background:#fff;color:#0f7a3d;">${t(lang, '🔊 Tekan untuk dengar')}</button>
         <p style="margin:16px 0 0;font-size:.85rem;opacity:.9;">${t(lang, '📵 Tak dengar bunyi? Pada iPhone, matikan suis senyap di tepi telefon.')}</p>
         <button type="button" id="btn-tutup-panggilan" style="width:100%;margin-top:12px;border:2px solid rgba(255,255,255,.7);border-radius:14px;padding:14px;font-size:1rem;background:transparent;color:#fff;">${t(lang, 'Tutup')}</button>
@@ -554,6 +555,21 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       var jumlahWrap = document.getElementById('jumlah-bayaran-wrap');
       var jumlahEl = document.getElementById('jumlah-bayaran');
       var noSendiri = ${JSON.stringify(opts.noGiliran)};
+      // Klinik berbilik banyak (2–9): bilik pesakit diketahui bila dipanggil; fail suara
+      // disediakan awal-awal untuk SETIAP bilik. Satu bilik: BILIK_N = 1, tiada perubahan.
+      var BILIK_N = ${bilikN({ bilangan_bilik: opts.nBilik })};
+      var bilikPanggil = 0;
+      var urlBilik = {}, bilikDimuat = {}, cubaBilik = {};
+      var teksMasukEl = document.getElementById('teks-masuk');
+      var KATA_BILIK = ${JSON.stringify(lang === 'en' ? 'Room ' : 'Bilik ')};
+      var TEKS_MASUK_AWAL = ${JSON.stringify(t(lang, 'Sila masuk ke') + ' ')};
+      var TEKS_MASUK_AKHIR = ${JSON.stringify(' ' + t(lang, 'sekarang.'))};
+      function setBilik(b) {
+        b = Number(b);
+        if (BILIK_N < 2 || !b || b < 1 || b > 9) return;
+        bilikPanggil = b;
+        if (teksMasukEl) teksMasukEl.textContent = TEKS_MASUK_AWAL + KATA_BILIK + b + TEKS_MASUK_AKHIR;
+      }
       var lastStatus = ${JSON.stringify(opts.status)};
       var audioCtx = null;
       var intervalId = null;
@@ -671,25 +687,50 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         }
         return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
       }
-      function ambilGoogleMs() {
-        return fetch('/giliran/suara-ms/' + encodeURIComponent(noSendiri))
+      function ambilGoogleMs(bilik) {
+        return fetch('/giliran/suara-ms/' + encodeURIComponent(noSendiri) + (bilik ? '/' + bilik : ''))
           .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
           .then(nyahkodMp3)
           .then(function (d) {
             if (!d.data || d.data.length < d.sr * 0.5) throw new Error('suara terlalu pendek');
-            urlPengumuman = gabungPengumuman(d.data, d.sr);
-            diag('suara_fail', 'sedia google ' + d.data.length);
+            var urlSiap = gabungPengumuman(d.data, d.sr);
+            if (typeof bilik === 'number') urlBilik[bilik] = urlSiap; else urlPengumuman = urlSiap;
+            diag('suara_fail', 'sedia google ' + d.data.length + (bilik ? ' bilik ' + bilik : ''));
           });
       }
-      function ambilEspeak() {
-        return fetch('/giliran/suara/' + ${JSON.stringify(lang === 'en' ? 'en' : 'bm')} + '/' + encodeURIComponent(noSendiri))
+      function ambilEspeak(bilik) {
+        return fetch('/giliran/suara/' + ${JSON.stringify(lang === 'en' ? 'en' : 'bm')} + '/' + encodeURIComponent(noSendiri) + (bilik ? '/' + bilik : ''))
           .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.blob(); })
           .then(function (b) {
-            urlPengumuman = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
-            diag('suara_fail', 'sedia ' + b.size);
+            var urlWav = URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+            if (typeof bilik === 'number') urlBilik[bilik] = urlWav; else urlPengumuman = urlWav;
+            diag('suara_fail', 'sedia ' + b.size + (bilik ? ' bilik ' + bilik : ''));
           });
       }
+      // Berbilik banyak: sediakan fail suara untuk setiap bilik (bilik 0 = tanpa bilik,
+      // hanya atas permintaan). Setiap bilik cuba semula sendiri jika gagal.
+      function sediaBilik(b) {
+        if (urlBilik[b] || bilikDimuat[b] || (cubaBilik[b] || 0) >= 4 || lastStatus === 'selesai') return;
+        if (!window.fetch || !window.URL || !URL.createObjectURL) return;
+        bilikDimuat[b] = true; cubaBilik[b] = (cubaBilik[b] || 0) + 1;
+        var kerjaB = ADA_BM
+          ? ambilGoogleMs(b).catch(function (er) { diag('suara_fail', 'google ralat bilik ' + b + ' ' + (er && er.message) + ' -> espeak'); return ambilEspeak(b); })
+          : ambilEspeak(b);
+        kerjaB.catch(function (er) {
+          bilikDimuat[b] = false;
+          diag('suara_fail', 'ralat bilik ' + b + ' ' + (er && er.message));
+          setTimeout(function () { sediaBilik(b); }, 4000 * cubaBilik[b]);
+        });
+      }
+      function sediaSemuaBilik() {
+        for (var b = 1; b <= BILIK_N; b++) (function (bb) { setTimeout(function () { sediaBilik(bb); }, (bb - 1) * 400); })(b);
+      }
+      var semuaBilikDisedia = false;
       function sediaPengumuman() {
+        if (BILIK_N >= 2) {
+          if (!semuaBilikDisedia) { semuaBilikDisedia = true; sediaSemuaBilik(); }
+          return;
+        }
         if (urlPengumuman || pengumumanDimuat || cubaMuat >= 4 || lastStatus === 'selesai') return;
         if (!window.fetch || !window.URL || !URL.createObjectURL) return;
         pengumumanDimuat = true; cubaMuat++;
@@ -880,7 +921,9 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           return;
         }
         try {
-          var teks = ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
+          var teks = (BILIK_N >= 2 && bilikPanggil)
+            ? ${lang === 'en' ? "'number ' + noSendiri + ', please go to room ' + bilikPanggil + '.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan ' + bilikPanggil + '.'"}
+            : ${lang === 'en' ? "'number ' + noSendiri + ', please enter the treatment room.'" : "'nombor ' + noSendiri + ', sila masuk bilik rawatan.'"};
           var ucap = new SpeechSynthesisUtterance(teks);
           ucap.lang = ${JSON.stringify(lang === 'en' ? 'en-US' : 'ms-MY')};
           var suaraPilih = cariSuaraTerbaik(${JSON.stringify(lang === 'en' ? 'en' : 'ms')});
@@ -950,6 +993,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         batalPengumuman();
         fetch('/giliran/status/' + id + '/json', { cache: 'no-store' }).then(function (r2) { return r2.json(); }).then(function (data) {
           if (data && data.status === 'dipanggil') {
+            if (BILIK_N >= 2 && data.bilik) setBilik(data.bilik);
             diag('ulang_panggil', 'masih dipanggil');
             umumkanBunyiDipanggil();
           } else {
@@ -1000,6 +1044,14 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
       }
 
       function umumkanDipanggil() {
+        if (BILIK_N >= 2 && !bilikPanggil) {
+          // Bilik belum diketahui (halaman dibuka selepas dipanggil): tanya pelayan dahulu.
+          paparPanggilan();
+          fetch('/giliran/status/' + id + '/json', { cache: 'no-store' }).then(function (r2) { return r2.json(); }).then(function (d) {
+            if (d && d.bilik) setBilik(d.bilik);
+          }).catch(function () {}).then(function () { umumkanBunyiDipanggil(); });
+          return;
+        }
         paparPanggilan();
         umumkanBunyiDipanggil();
       }
@@ -1020,6 +1072,10 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         return false;
       }
       function umumkanBunyiDipanggil() {
+        if (BILIK_N >= 2) {
+          urlPengumuman = urlBilik[bilikPanggil] || null;
+          if (!urlPengumuman) sediaBilik(bilikPanggil);
+        }
         var siri = ++siriUmum;
         umumTertunda = !!document.hidden;
         if (suaraTelefonMelayuAda()) {
@@ -1069,6 +1125,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
         fetch('/giliran/status/' + id + '/json').then(function (r2) { return r2.json(); }).then(function (data) {
           if (data.error) return;
           if (!sudahLaporPoll) { sudahLaporPoll = true; diag('poll_ok', data.status + ' hidden=' + document.hidden); }
+          if (BILIK_N >= 2 && data.status === 'dipanggil' && data.bilik) setBilik(data.bilik);
           if (data.status !== lastStatus) {
             diag('status', lastStatus + '->' + data.status + ' hidden=' + document.hidden + ' vis=' + document.visibilityState);
             statusBadge.textContent = statusLabelMap[data.status] || data.status;
@@ -1348,7 +1405,7 @@ giliranRoute.get('/p/:token/tiket/:id', async (c) => {
   const baru = c.req.query('baru') === '1';
   const body = `
     ${r.status === 'selesai' ? '' : `<p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(r.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>`}
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
     ${pasangAppHtml(lang)}
     ${baru ? `<div class="card" style="text-align:center;">
@@ -1387,7 +1444,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
+    kad = statusBunyiBody({ nBilik: bilikN(tetapan), id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
@@ -1466,7 +1523,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
 giliranRoute.get('/giliran/status/:id/json', async (c) => {
   const id = c.req.param('id');
   const db = sql(c.env);
-  const rows = await db`SELECT no_giliran, status FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT no_giliran, status, bilik FROM pesakit_giliran WHERE id = ${id}`;
   if (rows.length === 0) return c.json({ error: 'tiada_rekod' }, 404);
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
@@ -1477,7 +1534,8 @@ giliranRoute.get('/giliran/status/:id/json', async (c) => {
     const bayaranRows = await db`SELECT jumlah_rm FROM bayaran WHERE giliran_id = ${id} ORDER BY dicipta_pada DESC LIMIT 1`;
     if (bayaranRows.length > 0) jumlahRm = Number((bayaranRows[0] as any).jumlah_rm);
   }
-  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki, jumlah_rm: jumlahRm });
+  const bilikPesakit = r.status === 'dipanggil' && Number.isInteger(Number(r.bilik)) && Number(r.bilik) >= 1 && Number(r.bilik) <= 9 ? Number(r.bilik) : null;
+  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki, jumlah_rm: jumlahRm, bilik: bilikPesakit });
 });
 
 giliranRoute.get('/giliran/status/:id', async (c) => {
@@ -1495,7 +1553,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
 
   const body = `
-    ${statusBunyiBody({ id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
   `;
   return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));

@@ -10,6 +10,7 @@ import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPenghantar, balikAdminSelamat } from '../telefon';
 import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, kelasWaSemua, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
+import { BILIK_MAKS, bilikN, bacaBilik, bilikSah, labelBilik } from '../bilik';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
@@ -223,7 +224,7 @@ adminRoute.get('/admin', async (c) => {
     db.transaction(
       [
         db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`,
-        db`SELECT id, no_giliran, nama, no_telefon FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`,
+        db`SELECT id, no_giliran, nama, no_telefon, bilik FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC`,
         db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
         db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
         db`
@@ -252,6 +253,53 @@ adminRoute.get('/admin', async (c) => {
     pilihanDijangkaMinit = PILIHAN_JANGKAAN.reduce((a, b) => (Math.abs(b - baki) < Math.abs(a - baki) ? b : a));
   }
   const sedang = dipanggil[0] as any;
+  // Bilik rawatan. nBilik = 1 → tiada pilihan bilik, semua kekal seperti biasa.
+  // 2–9 → Panggil minta pilih bilik dan semua pesakit sedang dilayan dipaparkan.
+  const nBilik = bilikN(tetapan);
+  const banyakBilik = nBilik >= 2;
+  const diduduki = new Map<number, any>();
+  if (banyakBilik) {
+    for (const d of dipanggil as any[]) {
+      const b = bilikSah(d.bilik);
+      if (b && b <= nBilik && !diduduki.has(b)) diduduki.set(b, d);
+    }
+  }
+  const sedangSemua: any[] = banyakBilik
+    ? [...(dipanggil as any[])].sort((x, y) => {
+        const bx = bilikSah(x.bilik); const by = bilikSah(y.bilik);
+        return (bx && bx <= nBilik ? bx : 99) - (by && by <= nBilik ? by : 99);
+      })
+    : sedang ? [sedang] : [];
+  const semuaBilikPenuh = banyakBilik && diduduki.size >= nBilik;
+  // Butang pilih bilik (hanya bila bilik ≥ 2). Bilik yang sedang digunakan dimatikan.
+  const butangBilik = (besar: boolean): string =>
+    Array.from({ length: nBilik }, (_, i) => {
+      const b = i + 1;
+      const o = diduduki.get(b);
+      const tajuk = o ? ` title="#${o.no_giliran}"` : '';
+      if (besar) {
+        return `<button type="submit" name="bilik" value="${b}"${o ? ' disabled' : ''}${tajuk} class="btn-panggil-semua" style="flex:1 1 92px;width:auto;margin:0;${o ? 'background:var(--line);color:var(--muted);' : ''}">${ikon2.megafon}${labelBilik(lang, b)}</button>`;
+      }
+      return `<button type="submit" name="bilik" value="${b}"${o ? ' disabled' : ''}${tajuk} style="padding:6px 12px;font-size:.78rem;margin:0;${o ? 'opacity:.4;' : ''}">${labelBilik(lang, b)}</button>`;
+    }).join('');
+  const formPanggil = (r: any): string =>
+    banyakBilik
+      ? `<form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)} style="flex:1 1 100%;display:flex;align-items:center;flex-wrap:wrap;gap:6px;margin:0;"><span class="muted" style="font-size:.78rem;">${t(lang, 'Panggil ke:')}</span>${butangBilik(false)}</form>`
+      : `<form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>`;
+  // Mesej ralat selepas Panggil (bilik penuh / bilik tak dipilih).
+  const ralatQ = c.req.query('ralat');
+  let ralatBilikHtml = '';
+  if (banyakBilik && (ralatQ === 'bilik_sibuk' || ralatQ === 'pilih_bilik')) {
+    let mesej = t(lang, 'Sila pilih bilik untuk panggil pesakit.');
+    if (ralatQ === 'bilik_sibuk') {
+      const bb = bacaBilik(c.req.query('b'), nBilik);
+      const o = bb ? diduduki.get(bb) : undefined;
+      if (bb && o) mesej = `${labelBilik(lang, bb)} ${t(lang, 'sedang digunakan oleh')} #${o.no_giliran}. ${t(lang, 'Tekan Selesai dahulu atau pilih bilik lain.')}`;
+      else if (bb) mesej = `${labelBilik(lang, bb)} ${t(lang, 'baru sahaja digunakan. Sila cuba lagi.')}`;
+      else mesej = t(lang, 'Panggilan tidak dihantar. Sila cuba lagi.');
+    }
+    ralatBilikHtml = `<div role="alert" style="background:#FDECEA;border:1px solid #E8A39B;color:#8A1F11;border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:600;">${escapeHtml(mesej)}</div>`;
+  }
   const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
 
   // Teks suara pilihan: bila "Sebut nama" dihidupkan, telefon/komputer staff
@@ -267,45 +315,51 @@ adminRoute.get('/admin', async (c) => {
     ` data-suara="${escapeHtml(teksSuaraPanggil(r))}" data-lang="${lang === 'en' ? 'en-US' : 'ms-MY'}"`;
 
   const senarai = menunggu.map((r: any) => `
-    <div class="row">
+    <div class="row"${banyakBilik ? ' style="flex-wrap:wrap;"' : ''}>
       <span>#${r.no_giliran} — ${escapeHtml(r.nama)}${r.ditunda_pada ? ` <span class="muted">(${t(lang, 'ditunda')})</span>` : ''}${r.jangkaan_tiba_minit ? ` <span class="muted">(&asymp;${r.jangkaan_tiba_minit}${t(lang, ' minit lagi)')}</span>` : ''}<br/><span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''}</span></span>
-      <form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>
+      ${formPanggil(r)}
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pesakit menunggu.')}</p>`;
 
-  const sedangBody = sedang ? `
-    <div class="queue-number">${sedang.no_giliran}</div>
-    <p class="muted" style="text-align:center;">${escapeHtml(sedang.nama)}</p>
+  const badanSedang = (r: any): string => `
+    <div class="queue-number">${r.no_giliran}</div>
+    <p class="muted" style="text-align:center;">${escapeHtml(r.nama)}</p>
     <div class="actions">
-      <form method="post" action="/admin/selesai/${sedang.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
-      <form method="post" action="/admin/tunda/${sedang.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(sedang.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
-      <a class="btn btn-secondary" href="/admin/bayaran/${sedang.id}">${t(lang, 'Bayaran / Resit / Cuti Sakit')}</a>
-      <a class="btn btn-secondary" href="/admin/rekod/${sedang.id}">${t(lang, 'Rekod Perubatan')}</a>
+      <form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
+      <form method="post" action="/admin/tunda/${r.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(r.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
+      <a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Bayaran / Resit / Cuti Sakit')}</a>
+      <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${t(lang, 'Rekod Perubatan')}</a>
     </div>
-  ` : `<p class="muted" style="text-align:center;padding:20px 0;margin:0;">${t(lang, 'Tiada pesakit sedang dilayan.')}</p>`;
+  `;
+  const sedangKosong = `<p class="muted" style="text-align:center;padding:20px 0;margin:0;">${t(lang, 'Tiada pesakit sedang dilayan.')}</p>`;
+  const sedangBody = !banyakBilik
+    ? (sedang ? badanSedang(sedang) : sedangKosong)
+    : sedangSemua.length
+      ? sedangSemua.map((r: any) => `<div style="border-top:1px solid rgba(255,255,255,.18);padding-top:10px;margin-top:10px;"><p style="margin:0 0 4px;text-align:center;font-weight:700;color:var(--gold);">${bilikSah(r.bilik) && Number(r.bilik) <= nBilik ? labelBilik(lang, Number(r.bilik)) : t(lang, 'Tiada bilik')}</p>${badanSedang(r)}</div>`).join('')
+      : sedangKosong;
 
   // Baris gabungan untuk kad "Pengurusan Giliran" — pesakit sedang dilayan
   // (jika ada) diletak dahulu, diikuti baki senarai menunggu, dihadkan 4 baris
   // supaya kad tak terlalu panjang (senarai penuh kekal di bawah).
   const girlianRingkas = [
-    ...(sedang ? [{ id: sedang.id, no_giliran: sedang.no_giliran, nama: sedang.nama, no_telefon: sedang.no_telefon, status: 'dipanggil' as const }] : []),
-    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, no_telefon: r.no_telefon, status: 'menunggu' as const })),
-  ].slice(0, 4);
+    ...sedangSemua.map((d: any) => ({ id: d.id, no_giliran: d.no_giliran, nama: d.nama, no_telefon: d.no_telefon, status: 'dipanggil' as const, bilik: banyakBilik ? bilikSah(d.bilik) : null })),
+    ...menunggu.slice(0, 4).map((r: any) => ({ id: r.id, no_giliran: r.no_giliran, nama: r.nama, no_telefon: r.no_telefon, status: 'menunggu' as const, bilik: null as number | null })),
+  ].slice(0, banyakBilik ? Math.max(4, sedangSemua.length + 2) : 4);
 
   const girlianRingkasHtml = girlianRingkas.length
     ? girlianRingkas
         .map(
           (r) => `
-    <div class="giliran2-row">
+    <div class="giliran2-row"${banyakBilik ? ' style="flex-wrap:wrap;"' : ''}>
       <span class="giliran2-no">#${r.no_giliran}</span>
       <span class="giliran2-info">
         <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
-        <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? t(lang, 'Sedang Dilayan') : t(lang, 'Menunggu')}</span>
+        <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? t(lang, 'Sedang Dilayan') + (r.bilik && r.bilik <= nBilik ? ' · ' + labelBilik(lang, r.bilik) : '') : t(lang, 'Menunggu')}</span>
       </span>
       ${
         r.status === 'dipanggil'
           ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Selesai')}</button></form>`
-          : `<form method="post" action="/admin/panggil/${r.id}"${suaraAttr(r)}><button type="submit">${t(lang, 'Panggil')}</button></form>`
+          : formPanggil(r)
       }
     </div>`
         )
@@ -316,6 +370,7 @@ adminRoute.get('/admin', async (c) => {
 
   const body = `
     <style>.ribbon{display:none}.wrap{padding-top:0;padding-bottom:84px}</style>
+    ${ralatBilikHtml}
     <div class="dash2-header">
       <div class="dash2-brand">
         <div class="dash2-brand-mark">${ikon2.logoKlinik}</div>
@@ -389,7 +444,7 @@ adminRoute.get('/admin', async (c) => {
       </div>
       <div class="stat-card2 stat-card2-teal">
         <p class="stat-card2-label">${ikonStat.pesakit} ${t(lang, 'Sedang Dilayan')}</p>
-        <p class="stat-card2-value">${sedang ? 1 : 0}</p>
+        <p class="stat-card2-value">${banyakBilik ? sedangSemua.length : (sedang ? 1 : 0)}</p>
       </div>
       <div class="stat-card2 stat-card2-green">
         <p class="stat-card2-label">${ikonStat.selesai} ${t(lang, 'Selesai')}</p>
@@ -405,7 +460,9 @@ adminRoute.get('/admin', async (c) => {
       ${girlianRingkasHtml}
       ${
         panggilSeterusnyaId
-          ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${suaraAttr(menunggu[0])}><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`
+          ? (banyakBilik
+              ? `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${suaraAttr(menunggu[0])} style="margin:0;"><p class="muted" style="margin:10px 0 2px;font-weight:600;">${t(lang, 'Panggil Seterusnya')} (#${menunggu[0].no_giliran}) ${t(lang, 'ke:')}</p><div style="display:flex;gap:8px;flex-wrap:wrap;margin-top:6px;">${butangBilik(true)}</div>${semuaBilikPenuh ? `<p class="muted" style="margin:8px 0 0;">${t(lang, 'Semua bilik sedang digunakan. Tekan Selesai pada salah satu dahulu.')}</p>` : ''}</form>`
+              : `<form method="post" action="/admin/panggil/${panggilSeterusnyaId}"${suaraAttr(menunggu[0])}><button type="submit" class="btn-panggil-semua">${ikon2.megafon}${t(lang, 'Panggil Seterusnya')}</button></form>`)
           : `<button type="button" class="btn-panggil-semua" disabled style="background:var(--line);color:var(--muted);">${ikon2.megafon}${t(lang, 'Tiada Pesakit Menunggu')}</button>`
       }
     </div>
@@ -439,13 +496,13 @@ adminRoute.get('/admin', async (c) => {
     (function () {
       // Buang sisa panggilan tertangguh daripada versi lama (tunggu WhatsApp).
       try { sessionStorage.removeItem('panggilTertunda'); } catch (e) {}
-      document.addEventListener('submit', function (e) {
+${banyakBilik ? "      try { if (location.search.indexOf('ralat=') !== -1) history.replaceState(null, '', '/admin'); } catch (e) {}\n" : ''}      document.addEventListener('submit', function (e) {
         var f = e.target;
         if (!f || !f.getAttribute || !f.getAttribute('data-suara') || (f.action || '').indexOf('/admin/panggil/') === -1) return;
         if (f.getAttribute('data-hantar')) { e.preventDefault(); return; }
         f.setAttribute('data-hantar', '1');
-        var btn = f.querySelector('button');
-        setTimeout(function () { if (btn) btn.disabled = true; }, 0);
+        var btns = f.querySelectorAll('button');
+        setTimeout(function () { for (var i = 0; i < btns.length; i++) btns[i].disabled = true; }, 0);
       });
     })();
     </script>
@@ -528,6 +585,41 @@ adminRoute.post('/admin/suara-uji/jana', async (c) => {
 adminRoute.post('/admin/panggil/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
+  // Klinik berbilik banyak (2–9): mesti pilih bilik, dan satu bilik hanya boleh
+  // ada seorang pesakit sedang dilayan. Satu bilik (lalai): tiada pilihan bilik,
+  // sama seperti dahulu.
+  const tetapanBilik = (await db`SELECT bilangan_bilik FROM tetapan_klinik WHERE id = 1`)[0] as any;
+  const nBilik = bilikN(tetapanBilik);
+  if (nBilik >= 2) {
+    const form = await c.req.formData();
+    const bilik = bacaBilik(form.get('bilik'), nBilik);
+    if (!bilik) return c.redirect('/admin?ralat=pilih_bilik');
+    let dikemaskini: any[] = [];
+    try {
+      // Satu pernyataan: tolak jika bilik itu sudah ada pesakit lain (hari klinik
+      // sama) atau pesakit ini bukan lagi "menunggu" (cth. sudah dipanggil dari
+      // peranti lain). Indeks unik pangkalan data menjadi benteng terakhir jika
+      // dua panggilan tiba serentak.
+      dikemaskini = await db`UPDATE pesakit_giliran SET status = 'dipanggil', dipanggil_pada = now(), bilik = ${bilik}
+        WHERE id = ${id} AND status = 'menunggu'
+        AND NOT EXISTS (
+          SELECT 1 FROM pesakit_giliran o
+          WHERE o.status = 'dipanggil' AND o.bilik = ${bilik} AND o.id <> ${id}
+          AND (o.dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+        )
+        RETURNING id`;
+    } catch (e: any) {
+      if (!/duplicate key|unique/i.test(String(e?.message || e))) throw e;
+      return c.redirect('/admin?ralat=bilik_sibuk&b=' + bilik);
+    }
+    if (!dikemaskini.length) {
+      const masihMenunggu = await db`SELECT 1 FROM pesakit_giliran WHERE id = ${id} AND status = 'menunggu'`;
+      return c.redirect(masihMenunggu.length ? '/admin?ralat=bilik_sibuk&b=' + bilik : '/admin');
+    }
+    const urlPanggilBilik = new URL(c.req.url);
+    c.executionCtx.waitUntil(hantarPanggilan(c.env, id, `${urlPanggilBilik.protocol}//${urlPanggilBilik.host}`).catch(() => {}));
+    return c.redirect('/admin');
+  }
   await db`UPDATE pesakit_giliran SET status = 'dipanggil', dipanggil_pada = now() WHERE id = ${id}`;
   // Maklumkan pesakit melalui notifikasi telefon / Telegram (walaupun skrin
   // tiket sudah ditutup). Di belakang tabir supaya admin tak perlu menunggu.
@@ -549,7 +641,7 @@ adminRoute.post('/admin/selesai/:id', async (c) => {
 adminRoute.post('/admin/tunda/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
-  await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now() WHERE id = ${id}`;
+  await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now(), bilik = NULL WHERE id = ${id}`;
   return c.redirect('/admin');
 });
 
@@ -2734,6 +2826,9 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input name="nama_doktor" value="${escapeHtml(tetapan.nama_doktor)}" />
         <label>${t(lang, 'No. Pendaftaran Klinik')}</label>
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
+        <label>${t(lang, 'Bilangan Bilik Rawatan')}</label>
+        <select name="bilangan_bilik">${Array.from({ length: BILIK_MAKS }, (_, i) => `<option value="${i + 1}"${bilikN(tetapan) === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select>
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Pilih 1 jika klinik hanya ada satu bilik — semuanya berjalan seperti biasa. Jika 2 atau lebih, butang Panggil akan minta pilih bilik, dan skrin TV, tiket pesakit, notifikasi serta suara akan menyebut "Bilik" yang dipilih.')}</p>
         <input type="hidden" name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Logo klinik — dipaparkan pada tiket giliran pelanggan (ganti bulatan huruf) dan resit PDF.')}</p>
         ${tetapan.logo_url ? `<img src="${escapeHtml(tetapan.logo_url)}" alt="Logo" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
@@ -2869,6 +2964,7 @@ adminRoute.post('/admin/tetapan', async (c) => {
   const no_telefon = String(form.get('no_telefon') || '');
   const nama_doktor = String(form.get('nama_doktor') || '');
   const no_pendaftaran_klinik = String(form.get('no_pendaftaran_klinik') || '');
+  const bilikRaw = form.get('bilangan_bilik');
   const lokasiLatRaw = String(form.get('lokasi_lat') || '').trim();
   const lokasiLngRaw = String(form.get('lokasi_lng') || '').trim();
   const lokasiLat = lokasiLatRaw ? parseFloat(lokasiLatRaw) : null;
@@ -2943,6 +3039,10 @@ adminRoute.post('/admin/tetapan', async (c) => {
   if (qrBayaranUrl !== undefined) kemaskini.qr_bayaran_url = qrBayaranUrl;
   if (tandatanganUrl !== undefined) kemaskini.tandatangan_doktor_url = tandatanganUrl;
   if (copUrl !== undefined) kemaskini.cop_klinik_url = copUrl;
+  if (bilikRaw !== null) {
+    const nb = /^[1-9]$/.test(String(bilikRaw).trim()) ? parseInt(String(bilikRaw).trim(), 10) : 0;
+    if (nb >= 1 && nb <= BILIK_MAKS) kemaskini.bilangan_bilik = nb;
+  }
 
   const lajur = Object.keys(kemaskini);
   const set = lajur.map((k, i) => `${k} = $${i + 1}`).join(', ');

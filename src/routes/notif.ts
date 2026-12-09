@@ -151,26 +151,39 @@ notifRoute.post('/telegram/webhook', async (c) => {
 // Fail audio pengumuman giliran (loceng + suara) — dimainkan melalui elemen
 // <audio> di telefon pesakit kerana speechSynthesis disenyapkan oleh suis senyap
 // iPhone. Kandungan hanya bergantung pada bahasa + nombor, jadi boleh di-cache.
-notifRoute.get('/giliran/suara/:bahasa/:no', (c) => {
+function hidangWav(c: any, bilikMentah: string | undefined) {
   const bahasa = c.req.param('bahasa') === 'en' ? 'en' : 'ms';
   const no = Number(c.req.param('no'));
-  const wav = binaPengumuman(bahasa, no);
+  let bilik: number | undefined;
+  if (bilikMentah !== undefined) {
+    if (!/^[1-9]$/.test(bilikMentah)) return c.text('Bilik tidak sah', 404);
+    bilik = Number(bilikMentah);
+  }
+  const wav = binaPengumuman(bahasa, no, bilik);
   if (!wav) return c.text('Nombor tidak sah', 404);
   return new Response(wav, { headers: { 'Content-Type': 'audio/wav', 'Content-Length': String(wav.length), 'Cache-Control': 'public, max-age=86400' } });
-});
+}
+notifRoute.get('/giliran/suara/:bahasa/:no', (c) => hidangWav(c, undefined));
+notifRoute.get('/giliran/suara/:bahasa/:no/:bilik', (c) => hidangWav(c, c.req.param('bilik')));
 
 // Suara perempuan Melayu untuk pengumuman (iPhone dan telefon tanpa suara Melayu):
 // sebutan "Nombor N, sila masuk bilik rawatan." diambil sekali daripada
 // perkhidmatan TTS Google Translate (percuma, tanpa kunci) lalu disimpan dalam
 // pangkalan data — selepas itu tiada panggilan keluar lagi. Hanya ayat tetap
 // dihantar ke Google; nama/data pesakit TIDAK dihantar. Jika Google gagal, halaman
-// tiket jatuh balik ke suara espeak (/giliran/suara/...).
-notifRoute.get('/giliran/suara-ms/:no', async (c) => {
+// tiket jatuh balik ke suara espeak (/giliran/suara/...). Klinik berbilik banyak:
+// "...bilik rawatan dua." disimpan berasingan untuk setiap pasangan nombor+bilik.
+async function hidangSuaraMs(c: any, bilikMentah: string | undefined) {
   const no = Number(c.req.param('no'));
-  const teks = teksPengumumanMs(no);
+  let bilik: number | undefined;
+  if (bilikMentah !== undefined) {
+    if (!/^[1-9]$/.test(bilikMentah)) return c.text('Bilik tidak sah', 404);
+    bilik = Number(bilikMentah);
+  }
+  const teks = teksPengumumanMs(no, bilik);
   if (!teks) return c.text('Nombor tidak sah', 404);
   const db = sql(c.env);
-  const kunci = 'ms-google-v1/' + no;
+  const kunci = 'ms-google-v1/' + no + (bilik ? '/b' + bilik : '');
   let b64: string | null = null;
   try {
     const r = await db`SELECT mp3_b64 FROM suara_cache WHERE kunci = ${kunci}`;
@@ -189,7 +202,9 @@ notifRoute.get('/giliran/suara-ms/:no', async (c) => {
   const u8 = new Uint8Array(bin.length);
   for (let i = 0; i < bin.length; i++) u8[i] = bin.charCodeAt(i);
   return new Response(u8, { headers: { 'Content-Type': 'audio/mpeg', 'Content-Length': String(u8.length), 'Cache-Control': 'public, max-age=86400' } });
-});
+}
+notifRoute.get('/giliran/suara-ms/:no', (c) => hidangSuaraMs(c, undefined));
+notifRoute.get('/giliran/suara-ms/:no/:bilik', (c) => hidangSuaraMs(c, c.req.param('bilik')));
 
 notifRoute.post('/giliran/status/:id/diag', async (c) => {
   const id = parseInt(c.req.param('id'), 10);

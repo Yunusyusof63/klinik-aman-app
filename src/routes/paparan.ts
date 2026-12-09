@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
-import { getLang, t, butangTukarBahasa } from '../i18n';
+import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
+import { bilikN, bilikSah, labelBilik } from '../bilik';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
 
@@ -13,18 +14,31 @@ type Db = ReturnType<typeof sql>;
 // bilangan menunggu, dan beberapa nombor yang dipanggil sebelum ini.
 // Nama pesakit TIDAK dihantar — skrin awam hanya tunjuk nombor.
 async function ambilStatusPaparan(db: Db) {
-  const [dipanggil, menunggu, terdahulu] = await Promise.all([
-    db`SELECT no_giliran, dipanggil_pada FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`,
+  const [dipanggil, menunggu, terdahulu, tetapanBilik] = await Promise.all([
+    db`SELECT no_giliran, dipanggil_pada, bilik FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC`,
     db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
     db`SELECT no_giliran FROM pesakit_giliran WHERE dipanggil_pada IS NOT NULL AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 6`,
+    db`SELECT bilangan_bilik FROM tetapan_klinik WHERE id = 1`,
   ]);
   const no = dipanggil.length ? Number((dipanggil[0] as any).no_giliran) : null;
   const masaRaw = dipanggil.length ? (dipanggil[0] as any).dipanggil_pada : null;
   const masa = masaRaw ? new Date(masaRaw as any).getTime() : null;
+  // Klinik berbilik banyak (2–9): satu entri setiap bilik ({no, masa} atau null jika
+  // kosong). Skrin mengumumkan ikut bilik, jadi pesakit yang selesai di satu bilik
+  // tidak menyebabkan pesakit bilik lain diumumkan semula. Satu bilik: senarai kosong.
+  const nBilik = bilikN((tetapanBilik as any[])[0]);
+  const bilikSenarai: Array<{ no: number; masa: number } | null> = [];
+  if (nBilik >= 2) {
+    for (let b = 1; b <= nBilik; b++) {
+      const r = (dipanggil as any[]).find((x) => bilikSah(x.bilik) === b);
+      bilikSenarai.push(r ? { no: Number(r.no_giliran), masa: r.dipanggil_pada ? new Date(r.dipanggil_pada as any).getTime() : 0 } : null);
+    }
+  }
+  const sedangNo = new Set<number>(nBilik >= 2 ? bilikSenarai.filter((e) => e).map((e) => e!.no) : []);
   const sebelum: number[] = [];
   for (const r of terdahulu as any[]) {
     const n = Number(r.no_giliran);
-    if (n !== no && !sebelum.includes(n)) sebelum.push(n);
+    if (n !== no && !sedangNo.has(n) && !sebelum.includes(n)) sebelum.push(n);
     if (sebelum.length >= 3) break;
   }
   return {
@@ -32,7 +46,15 @@ async function ambilStatusPaparan(db: Db) {
     masa,
     menunggu: Number((menunggu[0] as any).n),
     terdahulu: sebelum,
+    bilangan_bilik: nBilik,
+    bilik_senarai: bilikSenarai,
   };
+}
+
+function gridBilikHtml(lang: Lang, senarai: Array<{ no: number } | null>): string {
+  return senarai
+    .map((e, i) => `<div class="pp-tile"><div class="pp-tile-label">${escapeHtml(labelBilik(lang, i + 1))}</div><div class="pp-tile-no">${e ? e.no : '-'}</div></div>`)
+    .join('');
 }
 
 // Endpoint JSON ringkas untuk skrin paparan poll setiap beberapa saat
@@ -46,6 +68,9 @@ paparanRoute.get('/paparan', async (c) => {
   const lang = getLang(c);
   const s = await ambilStatusPaparan(sql(c.env));
   const kunciAwal = s.no_giliran === null ? '' : `${s.no_giliran}|${s.masa ?? ''}`;
+  const nBilik = s.bilangan_bilik;
+  const banyakBilik = nBilik >= 2;
+  const kunciBilikAwal = s.bilik_senarai.map((e) => (e ? `${e.no}|${e.masa}` : ''));
 
   const L = {
     nombor: t(lang, 'Nombor'),
@@ -67,22 +92,35 @@ paparanRoute.get('/paparan', async (c) => {
       #pp-panggil .pp-label { font-size: clamp(2rem, 8vw, 4.5rem); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
       #pp-panggil .pp-besar { font-size: clamp(10rem, 55vw, 30rem); line-height: 1; font-weight: 800; }
       #pp-panggil .pp-masuk { font-size: clamp(1.8rem, 7vw, 4rem); font-weight: 700; }
+      .pp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 12px; }
+      .pp-tile { border: 2px solid var(--line); border-radius: 14px; padding: 10px 6px; }
+      .pp-tile-label { font-size: clamp(1.1rem, 3.2vw, 1.8rem); font-weight: 700; color: var(--muted); }
+      .pp-tile-no { font-size: clamp(3.5rem, 13vw, 8rem); line-height: 1.05; font-weight: 800; color: var(--brand); }
+      #pp-panggil .pp-bilik { font-size: clamp(3rem, 14vw, 8rem); font-weight: 800; line-height: 1.1; }
+      /* Berbilik banyak: muatkan nombor + bilik + arahan dalam satu skrin (ikut tinggi & lebar). */
+      #pp-panggil.pp-berbilik .pp-label { font-size: clamp(1.4rem, 6vh, 3.5rem); }
+      #pp-panggil.pp-berbilik .pp-besar { font-size: clamp(5rem, min(36vh, 42vw), 22rem); }
+      #pp-panggil.pp-berbilik .pp-bilik { font-size: clamp(2.6rem, min(15vh, 18vw), 8rem); }
+      #pp-panggil.pp-berbilik .pp-masuk { font-size: clamp(1.3rem, min(5.5vh, 6vw), 3rem); }
       @keyframes pp-denyut { 0%, 100% { background: #0b6b4d; } 50% { background: #138a64; } }
       @media (prefers-reduced-motion: reduce) { #pp-panggil { animation: none; } }
     </style>
     <div class="pp-wrap">
       <h1 style="text-align:center;">${escapeHtml(tetapan.nama_klinik)}</h1>
       <div class="card" style="text-align:center;">
-        <p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p>
-        <div class="queue-number pp-no" id="no-semasa">${s.no_giliran ?? '-'}</div>
+        ${banyakBilik
+          ? `<p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p><div id="no-semasa" style="display:none;"></div><div class="pp-grid" id="pp-grid">${gridBilikHtml(lang, s.bilik_senarai)}</div>`
+          : `<p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p>
+        <div class="queue-number pp-no" id="no-semasa">${s.no_giliran ?? '-'}</div>`}
         <p class="muted"><span id="jumlah-menunggu">${s.menunggu}</span>${t(lang, ' orang lagi dalam senarai menunggu')}</p>
         <p class="pp-tadi" id="pp-tadi" style="${s.terdahulu.length ? '' : 'display:none;'}">${escapeHtml(L.tadi)}: <span id="pp-tadi-no">${s.terdahulu.map((n) => `<b>${n}</b>`).join('')}</span></p>
       </div>
     </div>
     <div id="pp-putus">${escapeHtml(L.putus)}</div>
-    <div id="pp-panggil" role="alert" aria-live="assertive">
+    <div id="pp-panggil" role="alert" aria-live="assertive"${banyakBilik ? ' class="pp-berbilik"' : ''}>
       <div class="pp-label">${escapeHtml(L.nombor)}</div>
       <div class="pp-besar" id="pp-panggil-no"></div>
+      ${banyakBilik ? '<div class="pp-bilik" id="pp-panggil-bilik"></div>' : ''}
       <div class="pp-masuk">${escapeHtml(L.masuk)}</div>
     </div>
     <button id="pp-aktif" type="button">${escapeHtml(L.aktif)}</button>
@@ -91,6 +129,12 @@ paparanRoute.get('/paparan', async (c) => {
       var BM = ${JSON.stringify(lang !== 'en')};
       var teksMasuk = ${JSON.stringify(lang === 'en' ? ', please enter the treatment room.' : ', sila masuk bilik rawatan.')};
       var kataNombor = ${JSON.stringify(lang === 'en' ? 'number ' : 'nombor ')};
+      var BILIK_N = ${nBilik};
+      var kataBilik = ${JSON.stringify(lang === 'en' ? 'Room ' : 'Bilik ')};
+      var teksBilikPeranti = ${JSON.stringify(lang === 'en' ? ', please go to room ' : ', sila masuk bilik rawatan ')};
+      var gridEl = document.getElementById('pp-grid');
+      var panggilBilikEl = document.getElementById('pp-panggil-bilik');
+      var kunciBilik = ${JSON.stringify(kunciBilikAwal)};   // kunci terakhir setiap bilik (nombor|masa)
       var noSemasaEl = document.getElementById('no-semasa');
       var menungguEl = document.getElementById('jumlah-menunggu');
       var tadiEl = document.getElementById('pp-tadi');
@@ -137,11 +181,11 @@ paparanRoute.get('/paparan', async (c) => {
         return null;
       }
       // Suara telefon/komputer — hanya sebagai gantian bila fail suara tak dapat.
-      function sebutDenganPeranti(no) {
+      function sebutDenganPeranti(no, bilik) {
         return new Promise(function (selesai) {
           if (!('speechSynthesis' in window)) { selesai(); return; }
           try {
-            var u = new SpeechSynthesisUtterance(kataNombor + no + teksMasuk);
+            var u = new SpeechSynthesisUtterance(kataNombor + no + (bilik ? teksBilikPeranti + bilik + '.' : teksMasuk));
             u.lang = BM ? 'ms-MY' : 'en-US'; u.rate = 0.9;
             var v = cariSuaraTerbaik(); if (v) u.voice = v;
             u.onend = selesai; u.onerror = selesai;
@@ -152,14 +196,15 @@ paparanRoute.get('/paparan', async (c) => {
         });
       }
       // Suara Melayu perempuan (sama seperti tiket pesakit) — disimpan di pelayar & pelayan.
-      function ambilSuaraMelayu(no) {
-        if (cacheSuara[no]) return Promise.resolve(cacheSuara[no]);
-        return fetch('/giliran/suara-ms/' + no).then(function (r) {
+      function ambilSuaraMelayu(no, bilik) {
+        var kunciC = bilik ? no + '/' + bilik : String(no);
+        if (cacheSuara[kunciC]) return Promise.resolve(cacheSuara[kunciC]);
+        return fetch('/giliran/suara-ms/' + kunciC).then(function (r) {
           if (!r.ok) throw new Error('http ' + r.status);
           return r.blob();
         }).then(function (b) {
           if (!b || b.size < 500) throw new Error('kosong');
-          var u = URL.createObjectURL(b); cacheSuara[no] = u; return u;
+          var u = URL.createObjectURL(b); cacheSuara[kunciC] = u; return u;
         });
       }
       function mainFail(url) {
@@ -201,21 +246,25 @@ paparanRoute.get('/paparan', async (c) => {
       }
 
       // ---- Umumkan satu panggilan: papar besar + loceng + suara (2 kali) ----
-      function paparPanggilan(no, hidup) {
+      function paparPanggilan(no, hidup, bilik) {
         panggilNoEl.textContent = no;
+        if (panggilBilikEl) {
+          panggilBilikEl.textContent = bilik ? kataBilik + bilik : '';
+          panggilBilikEl.style.display = bilik ? '' : 'none';
+        }
         panggilEl.style.display = hidup ? 'flex' : 'none';
       }
       async function umumkan(p) {
-        paparPanggilan(p.no, true);
+        paparPanggilan(p.no, true, p.bilik);
         var mula = Date.now();
         if (bunyiAktif) {
           await loceng();
           var url = null;
-          if (BM) { try { url = await ambilSuaraMelayu(p.no); } catch (e) { url = null; } }
+          if (BM) { try { url = await ambilSuaraMelayu(p.no, p.bilik); } catch (e) { url = null; } }
           for (var kali = 0; kali < 2; kali++) {
             var ok = false;
             if (url) ok = await mainFail(url);
-            if (!ok) await sebutDenganPeranti(p.no);
+            if (!ok) await sebutDenganPeranti(p.no, p.bilik);
             if (kali === 0) await tunggu(2200);
           }
         }
@@ -229,8 +278,10 @@ paparanRoute.get('/paparan', async (c) => {
         sedangUmum = true;
         try {
           while (barisan.length) {
-            // Kalau ada beberapa menunggu, umumkan yang paling baru sahaja.
-            var p = barisan.pop(); barisan.length = 0;
+            // Satu bilik: kalau ada beberapa menunggu, umumkan yang paling baru sahaja.
+            // Berbilik banyak: setiap bilik diumumkan mengikut urutan dipanggil.
+            var p;
+            if (BILIK_N >= 2) { p = barisan.shift(); } else { p = barisan.pop(); barisan.length = 0; }
             await umumkan(p);
           }
         } finally { sedangUmum = false; }
@@ -242,12 +293,36 @@ paparanRoute.get('/paparan', async (c) => {
         tadiEl.style.display = '';
       }
 
+      function lukisBilik(senarai) {
+        if (!gridEl) return;
+        var h = '';
+        for (var i = 0; i < senarai.length; i++) {
+          h += '<div class="pp-tile"><div class="pp-tile-label">' + kataBilik + (i + 1) + '</div><div class="pp-tile-no">' + (senarai[i] ? Number(senarai[i].no) : '-') + '</div></div>';
+        }
+        gridEl.innerHTML = h;
+      }
+
       function kemaskini() {
         fetch('/paparan/status', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); }).then(function (d) {
           gagalBerturut = 0; putusEl.style.display = 'none';
           noSemasaEl.textContent = d.no_giliran === null ? '-' : d.no_giliran;
           menungguEl.textContent = d.menunggu;
           lukisTerdahulu(d.terdahulu);
+          if (BILIK_N >= 2) {
+            var sb = d.bilik_senarai || [];
+            lukisBilik(sb);
+            var baharu = [];
+            for (var bi = 0; bi < sb.length; bi++) {
+              var eb = sb[bi];
+              var kb = eb ? eb.no + '|' + eb.masa : '';
+              if (kb && kb !== kunciBilik[bi]) baharu.push({ no: eb.no, bilik: bi + 1, masa: eb.masa });
+              kunciBilik[bi] = kb;
+            }
+            baharu.sort(function (a, b) { return a.masa - b.masa; });
+            for (var bj = 0; bj < baharu.length; bj++) barisan.push(baharu[bj]);
+            if (baharu.length) jalankanBarisan();
+            return;
+          }
           var kunci = d.no_giliran === null ? '' : d.no_giliran + '|' + (d.masa || '');
           if (kunci && kunci !== kunciTerakhir) {
             kunciTerakhir = kunci;
