@@ -241,6 +241,68 @@ function tandaJenama(): string {
   </svg>`;
 }
 
+// Logo yang dimuat naik admin selalunya berlatar PUTIH (JPEG/PNG biasa), jadi
+// di skrin pembuka (latar hijau) ia nampak seperti kotak putih. Skrip kecil ini
+// (jalan dalam pelayar, ~30ms) menukar latar putih kepada telus supaya warna
+// hijau skrin pembuka tembus, dan menukar tulisan GELAP kepada putih supaya
+// masih boleh dibaca di atas hijau. Lambang (bahagian terbesar) kekal warna asal.
+// Logo asal dalam pangkalan data TIDAK diubah (kekal sesuai untuk latar putih
+// seperti tiket & PDF). Logo yang sudah telus atau tak berlatar putih dibiarkan
+// sahaja; kalau apa-apa gagal, logo asal ditunjukkan seperti biasa.
+const SKRIP_LOGO_SPLASH = `(function(){
+var img=document.getElementById('ka-logo');if(!img)return;
+var sp0=document.getElementById('ka-splash');if(sp0&&sp0.style.display==='none')return;
+var selesai=false;
+function tunjuk(){img.style.visibility='visible';}
+function olah(){
+var w=img.naturalWidth,h=img.naturalHeight,n=w*h;
+if(!w||!h||n>2500000)return false;
+var c=document.createElement('canvas');c.width=w;c.height=h;
+var x=c.getContext('2d',{willReadFrequently:true});x.drawImage(img,0,0);
+var im=x.getImageData(0,0,w,h),d=im.data,i,j,o,p,k,q;
+var telus=0;for(i=3;i<d.length;i+=4){if(d[i]<128)telus++;}
+if(telus>n*0.02)return false;
+function putih(p){var q=p*4;return d[q]>228&&d[q+1]>228&&d[q+2]>228;}
+var bg=new Uint8Array(n),st=new Int32Array(n),sp=0,M=24;
+for(j=0;j<h;j++){for(i=0;i<w;i++){if(i<M||j<M||i>=w-M||j>=h-M){p=j*w+i;if(putih(p)){bg[p]=1;st[sp++]=p;}}}}
+while(sp>0){p=st[--sp];var px=p%w,py=(p-px)/w;
+if(px>0&&!bg[p-1]&&putih(p-1)){bg[p-1]=1;st[sp++]=p-1;}
+if(px<w-1&&!bg[p+1]&&putih(p+1)){bg[p+1]=1;st[sp++]=p+1;}
+if(py>0&&!bg[p-w]&&putih(p-w)){bg[p-w]=1;st[sp++]=p-w;}
+if(py<h-1&&!bg[p+w]&&putih(p+w)){bg[p+w]=1;st[sp++]=p+w;}}
+var nbg=0;for(p=0;p<n;p++){if(bg[p])nbg++;}
+if(nbg<n*0.4)return false;
+var lab=new Int32Array(n),nc=0,area=[0],bx0=[0],bx1=[0],by0=[0],by1=[0];
+for(p=0;p<n;p++){if(bg[p]||lab[p])continue;nc++;var a=0,x0=w,x1=0,y0=h,y1=0;lab[p]=nc;st[0]=p;sp=1;
+while(sp>0){q=st[--sp];var qx=q%w,qy=(q-qx)/w;a++;if(qx<x0)x0=qx;if(qx>x1)x1=qx;if(qy<y0)y0=qy;if(qy>y1)y1=qy;
+for(var dy=-1;dy<=1;dy++){var ny=qy+dy;if(ny<0||ny>=h)continue;for(var dx=-1;dx<=1;dx++){var nx=qx+dx;if(nx<0||nx>=w||(!dx&&!dy))continue;var r=ny*w+nx;if(!bg[r]&&!lab[r]){lab[r]=nc;st[sp++]=r;}}}}
+area.push(a);bx0.push(x0);bx1.push(x1);by0.push(y0);by1.push(y1);}
+var kind=new Uint8Array(nc+1),big=0,second=0,bigId=0;
+for(k=1;k<=nc;k++){var bw=bx1[k]-bx0[k]+1,bh=by1[k]-by0[k]+1;
+if(bw>=w*0.85||bh>=h*0.85||area[k]<6){kind[k]=0;continue;}
+kind[k]=2;if(area[k]>big){second=big;big=area[k];bigId=k;}else if(area[k]>second){second=area[k];}}
+if(bigId&&big>=second*2.5){kind[bigId]=1;}
+else{var sl=0,sn=0;for(p=0;p<n;p++){if(!bg[p]&&kind[lab[p]]){o=p*4;sl+=d[o]*0.3+d[o+1]*0.59+d[o+2]*0.11;sn++;}}
+var dark=sn>0&&sl/sn<110;for(k=1;k<=nc;k++){if(kind[k]==2)kind[k]=dark?2:1;}}
+for(p=0;p<n;p++){o=p*4;
+if(bg[p]){d[o+3]=0;continue;}
+var t=kind[lab[p]];
+if(t==0){d[o+3]=0;continue;}
+var mn=Math.min(d[o],d[o+1],d[o+2]);
+if(t==2){var al=(255-mn)/215;al=al<0?0:al>1?1:al;d[o]=d[o+1]=d[o+2]=255;d[o+3]=Math.round(al*255);}
+else{var ex=p%w,ey=(p-ex)/w;
+if((ex>0&&bg[p-1])||(ex<w-1&&bg[p+1])||(ey>0&&bg[p-w])||(ey<h-1&&bg[p+w])){var a2=(255-mn)/110;a2=a2<0?0:a2>1?1:a2;d[o+3]=Math.round(a2*255);}}}
+x.putImageData(im,0,0);
+var u0=w,u1=0,v0=h,v1=0;for(k=1;k<=nc;k++){if(kind[k]){if(bx0[k]<u0)u0=bx0[k];if(bx1[k]>u1)u1=bx1[k];if(by0[k]<v0)v0=by0[k];if(by1[k]>v1)v1=by1[k];}}
+if(u1>u0&&v1>v0){var m=8;u0=Math.max(0,u0-m);v0=Math.max(0,v0-m);u1=Math.min(w-1,u1+m);v1=Math.min(h-1,v1+m);
+var cw=u1-u0+1,ch=v1-v0+1,c2=document.createElement('canvas');c2.width=cw;c2.height=ch;c2.getContext('2d').drawImage(c,u0,v0,cw,ch,0,0,cw,ch);c=c2;}
+img.onload=tunjuk;img.src=c.toDataURL('image/png');
+return true;}
+function mula(){if(selesai)return;selesai=true;var ok=false;try{ok=olah();}catch(e){}if(!ok)tunjuk();}
+setTimeout(tunjuk,1500);
+if(img.complete){if(img.naturalWidth)mula();else tunjuk();}else{img.addEventListener('load',mula);img.addEventListener('error',tunjuk);}
+})();`;
+
 export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string; logoUrl?: string | null }): string {
   const lang = opts.lang || 'bm';
   // Skrin pembuka dipaparkan sekali sahaja setiap sesi pelayar (guna
@@ -250,10 +312,11 @@ export function page(opts: { title: string; appName: string; body: string; refre
   // dalam sesi yang sama.
   const splashHtml = `<div class="splash" id="ka-splash" aria-hidden="true">${
     opts.logoUrl
-      ? `<img src="${escapeHtml(opts.logoUrl)}" alt="" />`
+      ? `<img id="ka-logo" src="${escapeHtml(opts.logoUrl)}" alt="" style="visibility:hidden" />`
       : `<div class="splash-teks">${escapeHtml(opts.appName)}</div>`
   }</div>
-<script>try{if(sessionStorage.getItem('kaSplashShown')){var e=document.getElementById('ka-splash');if(e)e.style.display='none';}else{sessionStorage.setItem('kaSplashShown','1');}}catch(e){}</script>`;
+<script>try{if(sessionStorage.getItem('kaSplashShown')){var e=document.getElementById('ka-splash');if(e)e.style.display='none';}else{sessionStorage.setItem('kaSplashShown','1');}}catch(e){}</script>
+${opts.logoUrl ? `<noscript><style>.splash img{visibility:visible !important;}</style></noscript><script>${SKRIP_LOGO_SPLASH}</script>` : ''}`;
   return `<!DOCTYPE html>
 <html lang="${lang === 'en' ? 'en' : 'ms'}">
 <head>
