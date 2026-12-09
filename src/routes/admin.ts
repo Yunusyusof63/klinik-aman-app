@@ -333,7 +333,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>${t(lang, 'Log keluar')}</a>
         <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>
         <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
-        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Akaun Klinik')}</a>
+        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>
         <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
         <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
         <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>
@@ -413,7 +413,7 @@ adminRoute.get('/admin', async (c) => {
       <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>
       <a class="menu2-item" href="/admin/temujanji"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}${temujanjiHariIni > 0 ? `<span class="soon" style="color:var(--brand);font-weight:700;">${temujanjiHariIni} ${t(lang, 'hari ini')}</span>` : ''}</span></a>
       <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>
-      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan')}</a>
+      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan Kewangan')}</a>
     </div>
 
     <div class="card" id="senarai-menunggu">
@@ -482,7 +482,7 @@ adminRoute.get('/admin', async (c) => {
       <a href="/admin" class="active">${ikon2.rumah}${t(lang, 'Utama')}</a>
       <a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>
       <a href="/paparan">${ikonNav.paparan}${t(lang, 'Giliran')}</a>
-      <a href="/admin/akaun">${ikon2.carta}${t(lang, 'Laporan')}</a>
+      <a href="/admin/akaun">${ikon2.carta}${t(lang, 'Kewangan')}</a>
       <a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>
     </nav>
   `;
@@ -880,6 +880,42 @@ adminRoute.get('/admin/akaun', async (c) => {
   const fmtTarikh = (d: any) => new Date(d).toLocaleDateString('ms-MY');
   const tarikhSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
 
+  // Pecahan kewangan (dikira daripada baris bulan yang sama — tiada pertanyaan tambahan).
+  const labelKaedah = (k: string): string => {
+    const n = (k || 'tunai').trim().toLowerCase();
+    if (n === 'tunai') return t(lang, 'Tunai');
+    return n.replace(/(^|[\s-])([a-z])/g, (_m, sep: string, h: string) => sep + h.toUpperCase());
+  };
+  const LABEL_KATEGORI: Record<string, string> = { sewa: 'Sewa', utiliti: 'Utiliti', gaji: 'Gaji', ubat_bekalan: 'Ubat / Bekalan', 'lain-lain': 'Lain-lain' };
+  const kumpulJumlah = (rows: any[], kunciFn: (r: any) => string): [string, { bil: number; jumlah: number }][] => {
+    const m = new Map<string, { bil: number; jumlah: number }>();
+    for (const r of rows) {
+      const k = kunciFn(r);
+      const e = m.get(k) || { bil: 0, jumlah: 0 };
+      e.bil++; e.jumlah += Number(r.jumlah_rm);
+      m.set(k, e);
+    }
+    return [...m.entries()].sort((a, b) => b[1].jumlah - a[1].jumlah);
+  };
+  const ikutKaedah = kumpulJumlah(pendapatanRows, (r) => String(r.kaedah || 'tunai').trim().toLowerCase());
+  const ikutKategori = kumpulJumlah(perbelanjaanRows, (r) => String(r.kategori || 'lain-lain'));
+  const hariIniMyr = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' });
+  const pendapatanHariIni = bulan === bulanSemasa
+    ? pendapatanRows.filter((r: any) => hariIniMyr.format(new Date(r.dicipta_pada)) === tarikhSemasa).reduce((j: number, r: any) => j + Number(r.jumlah_rm), 0)
+    : null;
+  const barisPecahan = (label: string, bil: number, jumlah: number) =>
+    `<div class="row"><span>${label} <span class="muted">(${bil})</span></span><span>${fmtRm(jumlah)}</span></div>`;
+  const kadPecahan = `
+    <div class="card">
+      <h2>${t(lang, 'Pecahan Kewangan')}</h2>
+      ${pendapatanHariIni !== null ? `<div class="row"><span>${t(lang, 'Pendapatan Hari Ini')}</span><span>${fmtRm(pendapatanHariIni)}</span></div>` : ''}
+      <div class="row"><span>${t(lang, 'Bilangan Resit Bulan Ini')}</span><span>${pendapatanRows.length}</span></div>
+      <h3 style="margin:16px 0 4px;">${t(lang, 'Pendapatan ikut Kaedah Bayaran')}</h3>
+      ${ikutKaedah.length ? ikutKaedah.map(([k, e]) => barisPecahan(escapeHtml(labelKaedah(k)), e.bil, e.jumlah)).join('') : `<p class="muted">${t(lang, 'Tiada pendapatan direkodkan bulan ini.')}</p>`}
+      <h3 style="margin:16px 0 4px;">${t(lang, 'Perbelanjaan ikut Kategori')}</h3>
+      ${ikutKategori.length ? ikutKategori.map(([k, e]) => barisPecahan(escapeHtml(LABEL_KATEGORI[k] ? t(lang, LABEL_KATEGORI[k]) : k), e.bil, e.jumlah)).join('') : `<p class="muted">${t(lang, 'Tiada perbelanjaan direkodkan bulan ini.')}</p>`}
+    </div>`;
+
   const senaraiPendapatan = pendapatanRows.map((r: any) => `
     <div class="row">
       <span>${fmtTarikh(r.dicipta_pada)} &middot; ${t(lang, 'Resit')} ${escapeHtml(r.no_resit)}<br/><span class="muted">${escapeHtml(r.kaedah || 'tunai')}</span></span>
@@ -903,7 +939,7 @@ adminRoute.get('/admin/akaun', async (c) => {
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
-      <h2>${t(lang, 'Akaun Klinik — Untung Rugi')}</h2>
+      <h2>${t(lang, 'Laporan Kewangan — Untung Rugi')}</h2>
       <form method="get" action="/admin/akaun" style="margin-bottom:10px;">
         <label>${t(lang, 'Pilih Bulan')}</label>
         <input name="bulan" type="month" value="${bulan}" onchange="this.form.submit()" />
@@ -912,6 +948,7 @@ adminRoute.get('/admin/akaun', async (c) => {
       <div class="row"><span>${t(lang, 'Jumlah Perbelanjaan')}</span><span>${fmtRm(jumlahPerbelanjaan)}</span></div>
       <div class="row" style="border-bottom:none;"><span><b>${untungRugi >= 0 ? t(lang, 'Untung Bersih') : t(lang, 'Rugi Bersih')}</b></span><span style="color:${untungRugi >= 0 ? 'var(--brand)' : 'var(--danger)'};"><b>${fmtRm(Math.abs(untungRugi))}</b></span></div>
     </div>
+    ${kadPecahan}
     <div class="card">
       <h2>${t(lang, 'Tambah Perbelanjaan')}</h2>
       <p class="muted">${t(lang, 'Ambil gambar bil/resit — sistem cuba isi tarikh, kategori, keterangan & jumlah secara automatik. Sila semak & betulkan jika perlu.')}</p>
@@ -969,7 +1006,7 @@ adminRoute.get('/admin/akaun', async (c) => {
       ${senaraiPerbelanjaan}
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Akaun Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Laporan Kewangan'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/akaun/ocr', async (c) => {

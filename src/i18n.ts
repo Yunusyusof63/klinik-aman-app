@@ -543,6 +543,14 @@ const KAMUS: Record<string, string> = {
   'Tarikh temujanji tidak boleh sebelum hari ini.': 'The appointment date cannot be before today.',
   'Tarikh terlalu jauh. Sila semak tahun.': 'The date is too far ahead. Please check the year.',
   'Sila pilih masa temujanji (jam, minit, AM/PM).': 'Please choose the appointment time (hour, minute, AM/PM).',
+  "Laporan Kewangan": "Financial Report",
+  "Kewangan": "Finance",
+  "Laporan Kewangan — Untung Rugi": "Financial Report — Profit & Loss",
+  "Pecahan Kewangan": "Financial Breakdown",
+  "Pendapatan Hari Ini": "Today's Income",
+  "Bilangan Resit Bulan Ini": "Receipts This Month",
+  "Pendapatan ikut Kaedah Bayaran": "Income by Payment Method",
+  "Perbelanjaan ikut Kategori": "Expenses by Category",
 };
 
 export function t(lang: Lang, teksBm: string): string {
