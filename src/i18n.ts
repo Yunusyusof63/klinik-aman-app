@@ -286,7 +286,6 @@ const KAMUS: Record<string, string> = {
   "📲 Hidupkan Notifikasi Telefon": "📲 Turn On Phone Notifications",
   "sudah dipanggil.": "has been called.",
   "Tutup": "Close",
-  "🔊 Sebut nama pesakit sebelum panggil": "🔊 Announce the patient's name before calling",
   "🔆 Skrin akan kekal menyala sehingga 1 jam supaya anda tak terlepas panggilan.": "🔆 Your screen will stay on for up to 1 hour so you don't miss your call.",
   "⚠️ Telefon ini tak dapat kekalkan skrin menyala. Jangan kunci telefon, atau hidupkan notifikasi telefon di bawah.": "⚠️ This phone can't keep the screen on. Don't lock your phone, or turn on phone notifications below.",
   "⏱️ Skrin menyala 1 jam sudah tamat.": "⏱️ The 1-hour screen-on period has ended.",

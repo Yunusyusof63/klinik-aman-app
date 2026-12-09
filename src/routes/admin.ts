@@ -331,7 +331,6 @@ adminRoute.get('/admin', async (c) => {
       </div>
     </div>
 
-    <label style="display:flex;align-items:center;gap:8px;margin:8px 0;font-size:13px;color:var(--muted);"><input type="checkbox" id="suaraPanggil" style="width:auto;margin:0;" /> ${t(lang, '🔊 Sebut nama pesakit sebelum panggil')}</label>
     <details class="nav-bar" id="menuUtama" style="margin:0 -16px 0;border-radius:0;">
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
@@ -434,54 +433,19 @@ adminRoute.get('/admin', async (c) => {
     </div>
 
     <script>
-    // Tekan Panggil: kalau "Sebut nama" dihidupkan, telefon/komputer staff menyebut
-    // nombor & nama dahulu, kemudian panggilan dihantar (status Dipanggil — loceng +
-    // suara pada tiket pesakit, serta notifikasi). Jaring keselamatan 3 saat supaya
-    // panggilan tak tertahan kalau suara tak jalan. Tiada WhatsApp dalam panggilan.
+    // Tekan Panggil: panggilan dihantar terus (status Dipanggil — loceng + suara pada
+    // tiket pesakit, serta notifikasi). Butang dimatikan selepas borang bertolak supaya
+    // tak terhantar dua kali. Tiada WhatsApp dalam panggilan.
     (function () {
-      var kotak = document.getElementById('suaraPanggil');
-      function suaraHidup() { try { return localStorage.getItem('suaraPanggilV2') === '1'; } catch (e) { return false; } }
-      if (kotak) {
-        kotak.checked = suaraHidup();
-        kotak.addEventListener('change', function () { try { localStorage.setItem('suaraPanggilV2', kotak.checked ? '1' : '0'); } catch (e) {} });
-      }
       // Buang sisa panggilan tertangguh daripada versi lama (tunggu WhatsApp).
       try { sessionStorage.removeItem('panggilTertunda'); } catch (e) {}
-      function pilihSuara(kod) {
-        try {
-          var senarai = window.speechSynthesis.getVoices() || [];
-          var cari = kod === 'en-US' ? ['en-us', 'en-gb', 'en'] : ['ms-my', 'ms', 'id-id', 'id'];
-          for (var i = 0; i < cari.length; i++) for (var j = 0; j < senarai.length; j++) if (senarai[j].lang && senarai[j].lang.toLowerCase().indexOf(cari[i]) === 0) return senarai[j];
-        } catch (e) {}
-        return null;
-      }
       document.addEventListener('submit', function (e) {
         var f = e.target;
         if (!f || !f.getAttribute || !f.getAttribute('data-suara') || (f.action || '').indexOf('/admin/panggil/') === -1) return;
         if (f.getAttribute('data-hantar')) { e.preventDefault(); return; }
         f.setAttribute('data-hantar', '1');
         var btn = f.querySelector('button');
-        if (!(suaraHidup() && 'speechSynthesis' in window)) {
-          // Hantar terus; butang dimatikan selepas borang bertolak supaya tak terhantar dua kali.
-          setTimeout(function () { if (btn) btn.disabled = true; }, 0);
-          return;
-        }
-        e.preventDefault();
-        if (btn) btn.disabled = true;
-        var terhantar = false;
-        function hantar() { if (terhantar) return; terhantar = true; f.submit(); }
-        try {
-          var u = new SpeechSynthesisUtterance(f.getAttribute('data-suara'));
-          var kod = f.getAttribute('data-lang') || 'ms-MY';
-          u.lang = kod; u.rate = 0.9;
-          var v = pilihSuara(kod); if (v) u.voice = v;
-          u.onend = hantar; u.onerror = hantar;
-          window.speechSynthesis.cancel();
-          window.speechSynthesis.speak(u);
-          setTimeout(hantar, 3000);
-          return;
-        } catch (err) {}
-        hantar();
+        setTimeout(function () { if (btn) btn.disabled = true; }, 0);
       });
     })();
     </script>
