@@ -303,7 +303,7 @@ setTimeout(tunjuk,1500);
 if(img.complete){if(img.naturalWidth)mula();else tunjuk();}else{img.addEventListener('load',mula);img.addEventListener('error',tunjuk);}
 })();`;
 
-export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string; logoUrl?: string | null }): string {
+export function page(opts: { title: string; appName: string; body: string; refresh?: number; lang?: 'bm' | 'en'; langToggleHtml?: string; logoUrl?: string | null; manifestToken?: string }): string {
   const lang = opts.lang || 'bm';
   // Skrin pembuka dipaparkan sekali sahaja setiap sesi pelayar (guna
   // sessionStorage) — supaya ia keluar bila pautan klinik dibuka pertama kali
@@ -322,7 +322,7 @@ ${opts.logoUrl ? `<noscript><style>.splash img{visibility:visible !important;}</
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
-<link rel="manifest" href="/manifest.webmanifest" />
+<link rel="manifest" href="/manifest.webmanifest${opts.manifestToken && /^[0-9a-f-]{36}$/i.test(opts.manifestToken) ? '?p=' + opts.manifestToken : ''}" />
 <meta name="theme-color" content="#063D2E" />
 <link rel="icon" type="image/png" sizes="192x192" href="/ikon/192.png?v=2" />
 <link rel="apple-touch-icon" href="/ikon/apple-180.png?v=2" />

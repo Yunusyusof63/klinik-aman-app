@@ -56,6 +56,8 @@ app.get('/ikon/:fail', (c) => {
 });
 
 async function manifes(c: any, admin: boolean) {
+  const pRaw = String(c.req.query('p') || '');
+  const pautPeribadi = !admin && /^[0-9a-f-]{36}$/i.test(pRaw) ? pRaw.toLowerCase() : '';
   let nama = String(c.env.APP_NAME || 'Klinik Aman');
   try {
     const tetapan = await getTetapan(c.env);
@@ -68,7 +70,10 @@ async function manifes(c: any, admin: boolean) {
     name: admin ? nama + ' Admin' : nama,
     short_name: admin ? 'Admin Klinik' : nama.length > 12 ? nama.slice(0, 12) : nama,
     description: admin ? 'Panel admin ' + nama : 'Giliran digital ' + nama,
-    start_url: admin ? '/admin' : '/',
+    // App pesakit dipasang daripada pautan peribadi (?p=<token>) terus dibuka
+    // pada /p/<token> — skrin giliran/tiket pesakit itu sendiri. Token disahkan
+    // oleh laluan /p/:token; di sini hanya bentuknya disemak.
+    start_url: admin ? '/admin' : pautPeribadi ? '/p/' + pautPeribadi : '/',
     scope: admin ? '/admin' : '/',
     display: 'standalone',
     orientation: 'portrait',
@@ -81,7 +86,7 @@ async function manifes(c: any, admin: boolean) {
       { src: '/ikon/maskable-512.png?v=2', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
     ],
   };
-  return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+  return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8', ...(pautPeribadi ? { 'Cache-Control': 'private, no-store' } : {}) } });
 }
 app.get('/manifest.webmanifest', (c) => manifes(c, false));
 app.get('/manifest-admin.webmanifest', (c) => manifes(c, true));

@@ -7,6 +7,7 @@ import { pilihTelefonKabur } from '../ickabur';
 import { buatResitPdf } from '../pdf';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
+import { pasangAppHtml } from '../pasangapp';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
 
@@ -1210,13 +1211,14 @@ giliranRoute.post('/giliran', async (c) => {
     <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
+    ${pasangAppHtml(lang)}
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, '⭐ Penting — Simpan Pautan Peribadi Anda')}</h2>
       <p class="muted">${t(lang, 'Pautan ini khas untuk anda sahaja. Lawatan akan datang, terus buka pautan ini — ')}<b>${t(lang, 'tak payah isi borang lagi')}</b>${t(lang, ', terus boleh tekan dapatkan no. giliran.')}</p>
       <input readonly value="${escapeHtml(pautanPeribadi)}" onclick="this.select()" style="font-size:.82rem;" />
     </div>
   `;
-  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Nombor Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, manifestToken: token, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // Pautan peribadi pelanggan (disimpan sekali, guna selama-lamanya). Buka
@@ -1282,8 +1284,9 @@ giliranRoute.get('/p/:token', async (c) => {
   const body = `
     ${kad}
     ${banerDoktorTiadaHtml(tetapan, lang)}
+    ${pasangAppHtml(lang)}
   `;
-  return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Giliran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, manifestToken: token, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/p/:token/ambil', async (c) => {
