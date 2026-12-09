@@ -100,10 +100,15 @@ export async function buatSijilMcPdf(opts: {
   tarikhCetak: string;
 }): Promise<Uint8Array> {
   const doc = await PDFDocument.create();
-  const page = doc.addPage([595, 420]); // A5 landscape-ish
+  // Logo klinik di bahagian atas (sama seperti resit). Muka surat dipanjangkan
+  // seukuran logo supaya ruang cop/tandatangan di bawah tidak terpotong.
+  const logo = await embedLogo(doc, opts.tetapan.logo_url);
+  const logoH = 54;
+  const tambahan = logo ? logoH + 6 : 0;
+  const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  let y = 380;
+  let y = 380 + tambahan;
   const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean } = {}) => {
     const size = opts2.size ?? 11;
     const f = opts2.f ?? font;
@@ -115,6 +120,12 @@ export async function buatSijilMcPdf(opts: {
     page.drawText(text, { x, y, size, font: f, color: opts2.color ?? rgb(0.05, 0.05, 0.05) });
     y -= size + 10;
   };
+
+  if (logo) {
+    const logoW = (logo.width / logo.height) * logoH;
+    page.drawImage(logo, { x: (595 - logoW) / 2, y: y - logoH + 14, width: logoW, height: logoH });
+    y -= logoH + 6;
+  }
 
   draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
