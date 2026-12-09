@@ -40,6 +40,11 @@ async function embedLogo(doc: PDFDocument, logoUrl: string | undefined | null): 
 // tiada atau tak boleh dibenamkan, guna logo_url asal. Tiada penyahkodan imej
 // dibuat di sini — hanya benam terus — supaya CPU Worker kekal ringan.
 const LOGO_TINGGI = 54;
+// Logo sudah memuatkan nama klinik, jadi bila ada logo nama klinik dalam bentuk
+// teks TIDAK dilukis lagi (elak dua nama bertindih). Halaman dipendekkan seukuran
+// baris nama (saiz 16 + jarak baris) supaya ruang bawah kekal sama.
+const BARIS_NAMA_RESIT = 16 + 8;
+const BARIS_NAMA_SIJIL = 16 + 10;
 
 async function embedLogoKlinik(doc: PDFDocument, tetapan: TetapanKlinik): Promise<PDFImage | null> {
   const bersih = await embedLogo(doc, tetapan.logo_pdf_url);
@@ -76,10 +81,12 @@ export async function buatResitPdf(opts: {
 }): Promise<Uint8Array> {
   const lebarMuka = 420;
   const doc = await PDFDocument.create();
-  const page = doc.addPage([lebarMuka, 560]);
+  const logo = await embedLogoKlinik(doc, opts.tetapan);
+  const tinggiHalaman = logo ? 560 - BARIS_NAMA_RESIT : 560;
+  const page = doc.addPage([lebarMuka, tinggiHalaman]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
-  let y = 520;
+  let y = tinggiHalaman - 40;
   const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean } = {}) => {
     const size = opts2.size ?? 11;
     const f = opts2.f ?? font;
@@ -93,11 +100,11 @@ export async function buatResitPdf(opts: {
   };
 
   lukisNoSiri(page, 'No. Resit', opts.noResit, font, bold, 40);
-  const logo = await embedLogoKlinik(doc, opts.tetapan);
   if (logo) y = lukisLogoKlinik(page, logo, lebarMuka, y);
-  else y -= 22; // tanpa logo: turunkan sedikit supaya nama klinik tak bertembung dengan no. siri
-
-  draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
+  else {
+    y -= 22; // tanpa logo: turunkan sedikit supaya nama klinik tak bertembung dengan no. siri
+    draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
+  }
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   if (opts.tetapan.no_telefon) draw(`Tel: ${opts.tetapan.no_telefon}`, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   y -= 10;
@@ -132,7 +139,8 @@ export async function buatSijilMcPdf(opts: {
   // Logo klinik di bahagian atas (sama seperti resit). Muka surat dipanjangkan
   // seukuran logo supaya ruang cop/tandatangan di bawah tidak terpotong.
   const logo = await embedLogoKlinik(doc, opts.tetapan);
-  const tambahan = logo ? LOGO_TINGGI + 6 : 22; // tanpa logo: ruang kecil supaya nama klinik tak bertembung dengan no. siri
+  // Dengan logo: ruang logo tolak baris nama (tak dilukis). Tanpa logo: ruang kecil supaya nama klinik tak bertembung dengan no. siri.
+  const tambahan = logo ? LOGO_TINGGI + 6 - BARIS_NAMA_SIJIL : 22;
   const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -151,9 +159,10 @@ export async function buatSijilMcPdf(opts: {
 
   lukisNoSiri(page, 'No. Sijil', opts.noSijil || '', font, bold, 50);
   if (logo) y = lukisLogoKlinik(page, logo, 595, y);
-  else y -= 22;
-
-  draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
+  else {
+    y -= 22;
+    draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
+  }
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   if (opts.tetapan.no_pendaftaran_klinik) draw(`No. Pendaftaran: ${opts.tetapan.no_pendaftaran_klinik}`, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   y -= 10;
