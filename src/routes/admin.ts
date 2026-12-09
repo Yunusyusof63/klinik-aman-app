@@ -112,6 +112,9 @@ function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTel
   return `<a class="btn btn-secondary${sudahDihantarUntukLawatan(waMasa, 'terima:' + wa, terakhirMs) ? ' wa-sudah' : ''}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
+// Nama tetap (BM) bagi akaun admin utama dalam rekod kehadiran — tidak bergantung bahasa paparan.
+const NAMA_ADMIN_UTAMA = 'Admin Utama';
+
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
 // kehadiran staff berada berdekatan klinik.
 function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: number): number {
@@ -231,12 +234,14 @@ adminRoute.get('/admin', async (c) => {
   `,
         db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`,
         db`SELECT COUNT(*)::int AS n FROM temujanji WHERE status = 'dijadual' AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`,
+        db`SELECT k.masa_masuk, k.masa_keluar FROM admin_sesi s LEFT JOIN admin_staff st ON st.id = s.staff_id JOIN kehadiran k ON k.nama_staff = COALESCE(st.nama, ${NAMA_ADMIN_UTAMA}) AND k.tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date WHERE s.token = ${getCookie(c, 'admin_sesi') || ''} LIMIT 1`,
       ],
       { readOnly: true }
     ),
   ]);
   const [menunggu, dipanggil, pesakitHariIni, selesaiHariIni, purataTungguRows, stokRendah] = hasilDash as any[][];
   const temujanjiHariIni = Number(((hasilDash as any[][])[6]?.[0] as any)?.n) || 0;
+  const rekodKehadiranSaya = (hasilDash as any[][])[7]?.[0] as RekodSaya;
   // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
   // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
   // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
@@ -352,6 +357,8 @@ adminRoute.get('/admin', async (c) => {
       </div>
       <div class="dash2-pulse">${ikon2.nadi}</div>
     </div>
+
+    ${kadKehadiranSayaHtml(lang, rekodKehadiranSaya, tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null)}
 
     <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};">
       <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
@@ -1866,7 +1873,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar, masuk_lat, masuk_lng, keluar_lat, keluar_lng FROM kehadiran WHERE tarikh = ${tarikh}`;
   const rekodMap = new Map(rekod.map((r: any) => [r.nama_staff, r]));
 
-  const senaraiOrang = [{ id: '', nama: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string }))];
+  const senaraiOrang = [{ id: '', nama: NAMA_ADMIN_UTAMA, papar: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string, papar: s.nama as string }))];
   const fmtMasa = (tm: any) => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
   const badgeGps = (lat: any) => lat !== null && lat !== undefined ? ' <span class="muted">&#128205;GPS</span>' : '';
 
@@ -1892,7 +1899,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     } else {
       status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)} &ndash; ${fmtMasa(r.masa_keluar)}${badgeGps(r.keluar_lat)}</span>`;
     }
-    return `<div class="row"><span>${escapeHtml(o.nama)}</span><span>${status}</span></div>`;
+    return `<div class="row"><span>${escapeHtml(o.papar)}</span><span>${status}</span></div>`;
   }).join('');
 
   const mesejRalat: Record<string, string> = {
@@ -1990,6 +1997,192 @@ adminRoute.post('/admin/kehadiran/keluar', async (c) => {
     WHERE nama_staff = ${namaStaff} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_keluar IS NULL
   `;
   return c.redirect(`/admin/kehadiran${balikTarikh}`);
+});
+
+// ===================== KEHADIRAN SAYA (satu butang) =====================
+// Staf yang sedang log masuk tanda kehadiran dirinya sendiri tanpa memilih
+// nama daripada senarai: lokasi dicari sebaik halaman dibuka, kemudian satu
+// ketukan sahaja. Pelayan menentukan tindakan (masuk/keluar) dan menyemak jarak
+// sekali lagi — semakan di pelayar hanyalah untuk maklum balas pantas.
+type PenggunaSemasa = { staffId: number | null; nama: string };
+
+async function kenaliPengguna(c: any, db: any): Promise<PenggunaSemasa | null> {
+  const token = getCookie(c, 'admin_sesi');
+  if (!token) return null;
+  const r = await db`SELECT s.staff_id, st.nama FROM admin_sesi s LEFT JOIN admin_staff st ON st.id = s.staff_id WHERE s.token = ${token} AND s.dicipta_pada > now() - interval '30 days'`;
+  if (!r.length) return null;
+  const staffId = (r[0] as any).staff_id === null || (r[0] as any).staff_id === undefined ? null : Number((r[0] as any).staff_id);
+  return { staffId, nama: staffId === null ? NAMA_ADMIN_UTAMA : String((r[0] as any).nama || '') };
+}
+
+const fmtMasaHadir = (tm: any): string => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
+type RekodSaya = { masa_masuk: any; masa_keluar: any } | null | undefined;
+const tindakanSeterusnya = (r: RekodSaya): 'masuk' | 'keluar' | null => (!r || !r.masa_masuk ? 'masuk' : (!r.masa_keluar ? 'keluar' : null));
+
+// Kad ringkas di papan pemuka: status hari ini + satu butang menuju halaman "Kehadiran Saya".
+function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolean): string {
+  const tindakan = tindakanSeterusnya(r);
+  const lencana = tindakan === 'masuk'
+    ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
+    : tindakan === 'keluar'
+      ? `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasaHadir(r!.masa_masuk)}</span>`
+      : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(r!.masa_masuk)} &ndash; ${fmtMasaHadir(r!.masa_keluar)}</span>`;
+  const butang = !lokasiDitetapkan
+    ? `<span class="muted" style="font-size:.8rem;">${t(lang, 'Lokasi klinik belum ditetapkan')}</span>`
+    : tindakan
+      ? `<a class="btn" href="/admin/kehadiran/saya" style="margin:0;padding:14px 22px;font-size:1.05rem;">${tindakan === 'masuk' ? t(lang, 'Tanda Masuk') : t(lang, 'Tanda Keluar')}</a>`
+      : '';
+  return `
+    <div class="card" id="kehadiran-saya" style="border-left:4px solid var(--brand);">
+      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
+        <div><b>${t(lang, 'Kehadiran Saya')}</b><br/>${lencana}</div>
+        ${butang}
+      </div>
+    </div>`;
+}
+
+adminRoute.get('/admin/kehadiran/saya', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const pengguna = await kenaliPengguna(c, db);
+  if (!pengguna) return c.redirect('/admin/login');
+  const lokasiDitetapkan = tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null;
+  const rekod = ((await db`SELECT masa_masuk, masa_keluar FROM kehadiran WHERE nama_staff = ${pengguna.nama} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`)[0]) as RekodSaya;
+  const tindakan = tindakanSeterusnya(rekod);
+
+  const ok = c.req.query('ok');
+  const ralat = c.req.query('ralat') || '';
+  const m = /^\d{1,7}$/.test(c.req.query('m') || '') ? c.req.query('m') : '';
+  const mesejRalat: Record<string, string> = {
+    tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
+    jauh: m
+      ? `${t(lang, 'Anda kira-kira ')}${m}${t(lang, ' m dari klinik (had ')}${tetapan.radius_meter}${t(lang, ' m). Sila berada berhampiran klinik untuk tanda kehadiran.')}`
+      : t(lang, 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.'),
+    lokasi_belum_ditetapkan: t(lang, 'Lokasi klinik belum ditetapkan oleh admin. Tidak boleh tanda kehadiran sehingga lokasi ditetapkan.'),
+  };
+  const notis = ok === 'masuk' ? `✅ ${t(lang, 'Masuk direkodkan.')}` : ok === 'keluar' ? `✅ ${t(lang, 'Keluar direkodkan.')}` : '';
+
+  const status = tindakan === 'masuk'
+    ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
+    : tindakan === 'keluar'
+      ? `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasaHadir(rekod!.masa_masuk)}</span>`
+      : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(rekod!.masa_masuk)} &ndash; ${fmtMasaHadir(rekod!.masa_keluar)}</span>`;
+
+  const butangUtama = !lokasiDitetapkan
+    ? `<p style="color:var(--danger);font-weight:700;">${mesejRalat.lokasi_belum_ditetapkan}</p>`
+    : tindakan === null
+      ? `<p style="color:var(--brand);font-weight:700;font-size:1.1rem;">&#10003; ${t(lang, 'Kehadiran hari ini lengkap. Terima kasih!')}</p>`
+      : `<p id="gps-status" class="muted" style="min-height:2.6em;">${t(lang, 'Mencari lokasi anda...')}</p>
+        <form id="borang-hadir" method="post" action="/admin/kehadiran/saya">
+          <input type="hidden" name="tindakan" value="${tindakan}" />
+          <input type="hidden" name="lat" id="in-lat" />
+          <input type="hidden" name="lng" id="in-lng" />
+          <button id="btn-hadir" type="button" disabled style="width:100%;padding:26px 12px;font-size:1.5rem;margin-top:4px;">${tindakan === 'masuk' ? t(lang, 'Tanda Masuk') : t(lang, 'Tanda Keluar')}</button>
+        </form>
+        <button id="btn-semula" type="button" class="btn-secondary" style="display:none;width:100%;">${t(lang, 'Cari lokasi semula')}</button>`;
+
+  const skrip = lokasiDitetapkan && tindakan !== null ? `
+    <script>
+      (function () {
+        var KLAT = ${Number(tetapan.lokasi_lat)}, KLNG = ${Number(tetapan.lokasi_lng)}, HAD = ${Number(tetapan.radius_meter)};
+        var S = document.getElementById('gps-status'), B = document.getElementById('btn-hadir'), R = document.getElementById('btn-semula');
+        var posisi = null, waktu = 0, menghantar = false;
+        var T = ${JSON.stringify({
+          cari: t(lang, 'Mencari lokasi anda...'),
+          sedia: t(lang, 'Lokasi disahkan — tekan butang di bawah.'),
+          dekat: t(lang, ' m dari klinik'),
+          jauh1: t(lang, 'Anda kira-kira '),
+          jauh2: t(lang, ' m dari klinik (had '),
+          jauh3: t(lang, ' m). Sila dekati klinik kemudian tekan "Cari lokasi semula".'),
+          gagal: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
+          tiadaGps: t(lang, 'Peranti ini tidak menyokong GPS. Sila guna peranti lain.'),
+          hantar: t(lang, 'Menghantar...'),
+        })};
+        function jarak(a, b, c, d) {
+          var r = 6371000, k = Math.PI / 180, x = (c - a) * k, y = (d - b) * k;
+          var h = Math.sin(x / 2) * Math.sin(x / 2) + Math.cos(a * k) * Math.cos(c * k) * Math.sin(y / 2) * Math.sin(y / 2);
+          return r * 2 * Math.atan2(Math.sqrt(h), Math.sqrt(1 - h));
+        }
+        function hantar() {
+          menghantar = true; B.disabled = true; B.textContent = T.hantar;
+          document.getElementById('in-lat').value = posisi.latitude;
+          document.getElementById('in-lng').value = posisi.longitude;
+          document.getElementById('borang-hadir').submit();
+        }
+        function cari(terusHantar) {
+          if (!navigator.geolocation) { S.textContent = T.tiadaGps; return; }
+          B.disabled = true; R.style.display = 'none'; S.textContent = T.cari;
+          navigator.geolocation.getCurrentPosition(function (p) {
+            posisi = p.coords; waktu = Date.now();
+            var m = Math.round(jarak(posisi.latitude, posisi.longitude, KLAT, KLNG));
+            if (m > HAD) { S.textContent = T.jauh1 + m + T.jauh2 + HAD + T.jauh3; S.style.color = 'var(--danger)'; R.style.display = 'block'; return; }
+            S.style.color = ''; S.textContent = '\\u2705 ' + T.sedia + ' (' + m + T.dekat + ')';
+            B.disabled = false;
+            if (terusHantar) hantar();
+          }, function () { S.textContent = T.gagal; S.style.color = 'var(--danger)'; R.style.display = 'block'; },
+          { enableHighAccuracy: true, timeout: 15000, maximumAge: 20000 });
+        }
+        B.addEventListener('click', function () {
+          if (menghantar) return;
+          // Lokasi lama (halaman dibiar terbuka) — dapatkan semula sebelum hantar.
+          if (!posisi || Date.now() - waktu > 90000) { cari(true); return; }
+          hantar();
+        });
+        R.addEventListener('click', function () { cari(false); });
+        cari(false);
+      })();
+    </script>` : '';
+
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
+    ${notis ? `<div class="info-strip" style="color:var(--brand);font-weight:700;">${notis}</div>` : ''}
+    ${ralat && mesejRalat[ralat] ? `<p style="color:var(--danger);font-weight:700;">${mesejRalat[ralat]}</p>` : ''}
+    <div class="card" style="text-align:center;">
+      <h2 style="margin-top:0;">${t(lang, 'Kehadiran Saya')}</h2>
+      <p style="font-size:1.15rem;margin:4px 0;"><b>${escapeHtml(pengguna.staffId === null ? t(lang, 'Admin Utama') : pengguna.nama)}</b></p>
+      <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh()}</p>
+      <p style="margin:0 0 12px;">${status}</p>
+      ${butangUtama}
+    </div>
+    <p class="muted" style="text-align:center;font-size:.85rem;">${t(lang, 'Tip: tambah halaman ini ke skrin utama telefon (menu pelayar → Tambah ke skrin utama) supaya satu ketukan terus ke sini.')}</p>
+    <p class="top-link" style="text-align:center;"><a href="/admin/kehadiran">${t(lang, 'Tanda kehadiran rakan sekerja / lihat senarai')}</a></p>
+    ${skrip}
+  `;
+  return c.html(page({ title: t(lang, 'Kehadiran Saya'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/kehadiran/saya', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const db = sql(c.env);
+  const pengguna = await kenaliPengguna(c, db);
+  if (!pengguna) return c.redirect('/admin/login');
+  const form = await c.req.formData();
+  const tindakan = String(form.get('tindakan') || '');
+  const lat = parseFloat(String(form.get('lat') || ''));
+  const lng = parseFloat(String(form.get('lng') || ''));
+  const balik = (q: string) => c.redirect(`/admin/kehadiran/saya${q}`, 303);
+
+  if (tetapan.lokasi_lat === null || tetapan.lokasi_lng === null) return balik('?ralat=lokasi_belum_ditetapkan');
+  if ((tindakan !== 'masuk' && tindakan !== 'keluar') || !Number.isFinite(lat) || !Number.isFinite(lng) || Math.abs(lat) > 90 || Math.abs(lng) > 180) return balik('?ralat=tiada_gps');
+  const jarak = jarakMeter(lat, lng, tetapan.lokasi_lat, tetapan.lokasi_lng);
+  if (jarak > tetapan.radius_meter) return balik(`?ralat=jauh&m=${Math.round(jarak)}`);
+
+  if (tindakan === 'masuk') {
+    const baru = await db`
+      INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk, masuk_lat, masuk_lng)
+      VALUES (${pengguna.staffId}, ${pengguna.nama}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now(), ${lat}, ${lng})
+      ON CONFLICT (nama_staff, tarikh) DO NOTHING RETURNING id`;
+    return balik(baru.length ? '?ok=masuk' : '');
+  }
+  // Keluar: hanya jika sudah masuk, belum keluar, dan bukan ketukan berganda (< 1 minit selepas masuk).
+  const kemas = await db`
+    UPDATE kehadiran SET masa_keluar = now(), keluar_lat = ${lat}, keluar_lng = ${lng}
+    WHERE nama_staff = ${pengguna.nama} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
+      AND masa_keluar IS NULL AND masa_masuk < now() - interval '1 minute'
+    RETURNING id`;
+  return balik(kemas.length ? '?ok=keluar' : '');
 });
 
 adminRoute.get('/admin/rekod', async (c) => {
