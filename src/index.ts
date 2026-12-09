@@ -8,6 +8,7 @@ import { adminRoute } from './routes/admin';
 import { pembekalRoute } from './routes/pembekal';
 import { notifRoute } from './routes/notif';
 import { getLang, t, butangTukarBahasa } from './i18n';
+import { IKON_B64 } from './ikon';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -18,8 +19,72 @@ const app = new Hono<{ Bindings: Env }>();
 // paparan nampak "beku" walaupun kod & data di server dah terkini.
 app.use('*', async (c, next) => {
   await next();
-  c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  // Laman admin dipasang sebagai app berasingan ("Klinik Aman Admin" — buka
+  // terus ke /admin), jadi tukar pautan manifest pada HTML laman admin sahaja.
+  if (c.req.path.startsWith('/admin') && (c.res.headers.get('Content-Type') || '').includes('text/html')) {
+    const html = await c.res.text();
+    const hdr = new Headers(c.res.headers);
+    hdr.delete('Content-Length'); // panjang berubah sedikit selepas tukar pautan
+    c.res = new Response(
+      html.replace('href="/manifest.webmanifest"', 'href="/manifest-admin.webmanifest"'),
+      { status: c.res.status, statusText: c.res.statusText, headers: hdr }
+    );
+  }
+  // Ikon app boleh di-cache; semua yang lain kekal tanpa cache.
+  if (!c.req.path.startsWith('/ikon/')) {
+    c.header('Cache-Control', 'no-store, no-cache, must-revalidate');
+  }
 });
+
+// ---- Pemasangan sebagai app (PWA) -----------------------------------------
+// Manifest + ikon mesti di laluan awam (BUKAN di bawah /admin) kerana pelayar
+// ambil manifest tanpa kuki log masuk. Dua app: pesakit ("/") dan admin
+// ("/admin"), berlainan id supaya boleh dipasang kedua-duanya.
+function bait(b64: string): Uint8Array {
+  const s = atob(b64);
+  const u = new Uint8Array(s.length);
+  for (let i = 0; i < s.length; i++) u[i] = s.charCodeAt(i);
+  return u;
+}
+
+app.get('/ikon/:fail', (c) => {
+  const b64 = IKON_B64[c.req.param('fail')];
+  if (!b64) return c.text('Tiada', 404);
+  return new Response(bait(b64), {
+    headers: { 'Content-Type': 'image/png', 'Cache-Control': 'public, max-age=86400' },
+  });
+});
+
+async function manifes(c: any, admin: boolean) {
+  let nama = String(c.env.APP_NAME || 'Klinik Aman');
+  try {
+    const tetapan = await getTetapan(c.env);
+    if (tetapan?.nama_klinik) nama = String(tetapan.nama_klinik);
+  } catch {
+    // kekal guna APP_NAME kalau pangkalan data tak dapat dicapai
+  }
+  const m = {
+    id: admin ? '/admin' : '/',
+    name: admin ? nama + ' Admin' : nama,
+    short_name: admin ? 'Admin Klinik' : nama.length > 12 ? nama.slice(0, 12) : nama,
+    description: admin ? 'Panel admin ' + nama : 'Giliran digital ' + nama,
+    start_url: admin ? '/admin' : '/',
+    scope: admin ? '/admin' : '/',
+    display: 'standalone',
+    orientation: 'portrait',
+    background_color: '#063D2E',
+    theme_color: '#063D2E',
+    lang: 'ms',
+    icons: [
+      { src: '/ikon/192.png', sizes: '192x192', type: 'image/png', purpose: 'any' },
+      { src: '/ikon/512.png', sizes: '512x512', type: 'image/png', purpose: 'any' },
+      { src: '/ikon/maskable-512.png', sizes: '512x512', type: 'image/png', purpose: 'maskable' },
+    ],
+  };
+  return new Response(JSON.stringify(m), { headers: { 'Content-Type': 'application/manifest+json; charset=utf-8' } });
+}
+app.get('/manifest.webmanifest', (c) => manifes(c, false));
+app.get('/manifest-admin.webmanifest', (c) => manifes(c, true));
 
 app.get('/', async (c) => {
   const tetapan = await getTetapan(c.env);
