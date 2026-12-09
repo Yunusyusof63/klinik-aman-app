@@ -105,9 +105,13 @@ function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: number): num
 }
 
 async function requireAuth(c: any, next: any) {
+  // '/admin' dan '/admin/*' kedua-duanya padan dengan laluan /admin — jangan
+  // semak sesi dua kali (setiap semakan = satu perjalanan ke pangkalan data).
+  if (c.get('authOk')) return next();
   const token = getCookie(c, 'admin_sesi');
   const ok = await isValidSession(c.env, token);
   if (!ok) return c.redirect('/admin/login');
+  c.set('authOk', true);
   await next();
 }
 
@@ -186,9 +190,32 @@ adminRoute.use('/admin', requireAuth);
 adminRoute.use('/admin/*', requireAuth);
 
 adminRoute.get('/admin', async (c) => {
-  const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
   const db = sql(c.env);
+  // Pangkalan data jauh dari Worker (rangkaian merentas lautan), jadi setiap
+  // pertanyaan berasingan = satu perjalanan pergi-balik yang lambat. Semua
+  // pertanyaan papan pemuka dihantar SEKALIGUS (satu transaksi baca-sahaja) dan
+  // tetapan diambil serentak — sebelum ini 9 pertanyaan berturut-turut.
+  const [tetapan, hasilDash] = await Promise.all([
+    getTetapan(c.env),
+    db.transaction(
+      [
+        db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`,
+        db`SELECT id, no_giliran, nama, no_telefon FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`,
+        db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
+        db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
+        db`
+    SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (dipanggil_pada - dicipta_pada)) / 60), 0)::numeric AS purata_minit
+    FROM pesakit_giliran
+    WHERE dipanggil_pada IS NOT NULL
+      AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+  `,
+        db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`,
+      ],
+      { readOnly: true }
+    ),
+  ]);
+  const [menunggu, dipanggil, pesakitHariIni, selesaiHariIni, purataTungguRows, stokRendah] = hasilDash as any[][];
   // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
   // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
   // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
@@ -198,20 +225,8 @@ adminRoute.get('/admin', async (c) => {
     const baki = Math.max(0, (new Date(tetapan.doktor_dijangka_tiba).getTime() - Date.now()) / 60000);
     pilihanDijangkaMinit = PILIHAN_JANGKAAN.reduce((a, b) => (Math.abs(b - baki) < Math.abs(a - baki) ? b : a));
   }
-  const menunggu = await db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`;
-  const dipanggil = await db`SELECT id, no_giliran, nama, no_telefon FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedang = dipanggil[0] as any;
-  const pesakitHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
-  const selesaiHariIni = await db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
-  const pendapatanHariIni = await db`SELECT COALESCE(SUM(jumlah_rm),0)::numeric AS jumlah FROM bayaran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
-  const purataTungguRows = await db`
-    SELECT COALESCE(AVG(EXTRACT(EPOCH FROM (dipanggil_pada - dicipta_pada)) / 60), 0)::numeric AS purata_minit
-    FROM pesakit_giliran
-    WHERE dipanggil_pada IS NOT NULL
-      AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
-  `;
   const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
-  const stokRendah = await db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`;
 
   // Teks suara pilihan: bila "Sebut nama" dihidupkan, telefon/komputer staff
   // menyebut nombor & nama pesakit SEBELUM panggilan dihantar. Sama bunyi dengan
