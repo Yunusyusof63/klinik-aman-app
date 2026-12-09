@@ -612,32 +612,55 @@ adminRoute.get('/admin/pelanggan', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const q = (c.req.query('q') || '').trim();
+  // Disusun ikut LAWATAN TERAKHIR (bukan tarikh profil dicipta) supaya pesakit
+  // yang baru datang/selesai hari ini sentiasa di atas, sedia untuk dihantar
+  // ucapan Terima Kasih. Hari klinik bermula 7 pagi (sama seperti nombor giliran).
   const pelanggan = q
     ? await db`
-        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada,
-               (SELECT COUNT(*) FROM pesakit_giliran g WHERE g.profil_id = p.id) AS jumlah_lawatan
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan,
+               (v.terakhir IS NOT NULL AND (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date) AS hari_ini,
+               CASE WHEN v.terakhir IS NULL THEN NULL
+                    WHEN (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+                      THEN to_char(v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH12:MI AM')
+                    ELSE to_char(v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur', 'DD/MM/YYYY') END AS masa_terakhir
         FROM pesakit_profil p
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS jumlah, MAX(g.dicipta_pada) AS terakhir FROM pesakit_giliran g WHERE g.profil_id = p.id) v ON true
         WHERE p.nama ILIKE ${'%' + q + '%'} OR p.no_telefon ILIKE ${'%' + q + '%'} OR p.no_kp ILIKE ${'%' + q + '%'}
-        ORDER BY p.dicipta_pada DESC
+        ORDER BY COALESCE(v.terakhir, p.dicipta_pada) DESC, p.id DESC
       `
     : await db`
-        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada,
-               (SELECT COUNT(*) FROM pesakit_giliran g WHERE g.profil_id = p.id) AS jumlah_lawatan
+        SELECT p.id, p.nama, p.no_kp, p.no_telefon, p.alamat, p.dicipta_pada, v.jumlah AS jumlah_lawatan,
+               (v.terakhir IS NOT NULL AND (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date) AS hari_ini,
+               CASE WHEN v.terakhir IS NULL THEN NULL
+                    WHEN (v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date
+                      THEN to_char(v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur', 'HH12:MI AM')
+                    ELSE to_char(v.terakhir AT TIME ZONE 'Asia/Kuala_Lumpur', 'DD/MM/YYYY') END AS masa_terakhir
         FROM pesakit_profil p
-        ORDER BY p.dicipta_pada DESC
+        LEFT JOIN LATERAL (SELECT COUNT(*) AS jumlah, MAX(g.dicipta_pada) AS terakhir FROM pesakit_giliran g WHERE g.profil_id = p.id) v ON true
+        ORDER BY COALESCE(v.terakhir, p.dicipta_pada) DESC, p.id DESC
       `;
 
   const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
   const penghantar = pilihPenghantar(noWaKlinik, getCookie(c, 'wa_penghantar'));
-  const senarai = pelanggan.map((r: any) => `
+  let kumpulan = '';
+  const senarai = pelanggan.map((r: any) => {
+    const tajuk = r.hari_ini ? t(lang, 'Lawatan hari ini') : t(lang, 'Sebelum ini');
+    let kepala = '';
+    if (tajuk !== kumpulan) {
+      kumpulan = tajuk;
+      kepala = `<h3 style="margin:14px 0 4px;font-size:1rem;color:var(--brand);">${tajuk}</h3>`;
+    }
+    const terakhir = r.masa_terakhir ? ` &middot; ${t(lang, 'lawatan terakhir')} ${r.hari_ini ? t(lang, 'hari ini') + ' ' : ''}${escapeHtml(r.masa_terakhir)}` : '';
+    return `${kepala}
     <div class="row" style="padding:7px 0;">
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
-        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span><br/>
+        <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}${terakhir}</span><br/>
         ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah, penghantar)}
       </span>
     </div>
-  `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
+  `;
+  }).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
