@@ -63,6 +63,23 @@ paparanRoute.get('/paparan/status', async (c) => {
   return c.json(await ambilStatusPaparan(sql(c.env)));
 });
 
+// Semakan bunyi pada skrin TV: halaman hanya menghantar log bila alamat ada ?diag=1.
+// Had 400 baris; hanya acara + butiran ringkas + User-Agent (tiada data pesakit).
+paparanRoute.post('/paparan/diag', async (c) => {
+  let b: any = null;
+  try { b = await c.req.json(); } catch { return c.json({ ok: false }, 400); }
+  const acara = String((b && b.e) || '').slice(0, 40);
+  if (!acara) return c.json({ ok: false }, 400);
+  const sesi = String((b && b.s) || '').slice(0, 12);
+  const butiran = String((b && b.d) || '').slice(0, 300);
+  const ua = (c.req.header('user-agent') || '').slice(0, 160);
+  const db = sql(c.env);
+  const bil = await db`SELECT count(*)::int AS n FROM diag_paparan`;
+  if ((((bil[0] as any) || {}).n || 0) >= 400) return c.json({ ok: true });
+  await db`INSERT INTO diag_paparan (sesi, acara, butiran, ua) VALUES (${sesi}, ${acara}, ${butiran}, ${ua})`;
+  return c.json({ ok: true });
+});
+
 paparanRoute.get('/paparan', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
@@ -151,6 +168,17 @@ paparanRoute.get('/paparan', async (c) => {
       var panggilNoEl = document.getElementById('pp-panggil-no');
       var btnAktif = document.getElementById('pp-aktif');
 
+      // ---- Semakan bunyi (hanya bila alamat ada ?diag=1) ----
+      var DIAG = /[?&]diag=1/.test(location.search);
+      var SESI = Math.random().toString(36).slice(2, 8);
+      function diag(e, d) {
+        if (!DIAG) return;
+        try {
+          fetch('/paparan/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
+            body: JSON.stringify({ s: SESI, e: e, d: String(d === undefined ? '' : d).slice(0, 280) }) }).catch(function () {});
+        } catch (x) {}
+      }
+
       var kunciTerakhir = ${JSON.stringify(kunciAwal)};   // nombor|masa yang sudah diumumkan
       var bunyiAktif = false;
       var audioCtx = null;
@@ -220,11 +248,13 @@ paparanRoute.get('/paparan', async (c) => {
             var a = elSuara || (elSuara = new Audio());
             var habis = false;
             function tamat() { if (habis) return; habis = true; selesai(true); }
-            a.onended = tamat; a.onerror = function () { if (!habis) { habis = true; selesai(false); } };
+            a.onended = function () { diag('main_tamat', 'ended'); tamat(); };
+            a.onerror = function () { diag('main_ralat', 'kod=' + (a.error && a.error.code)); if (!habis) { habis = true; selesai(false); } };
             a.src = url;
             var p = a.play();
-            if (p && p.catch) p.catch(function () { if (!habis) { habis = true; selesai(false); } });
-            setTimeout(tamat, 12000);
+            if (p && p.then) p.then(function () { diag('main_ok', 'dur=' + a.duration + ' vol=' + a.volume + ' muted=' + a.muted + ' vis=' + document.visibilityState); }, function () {});
+            if (p && p.catch) p.catch(function (er) { diag('main_tolak', er && er.name); if (!habis) { habis = true; selesai(false); } });
+            setTimeout(function () { if (!habis) diag('main_masa', '12s'); tamat(); }, 12000);
           } catch (e) { selesai(false); }
         });
       }
@@ -264,14 +294,16 @@ paparanRoute.get('/paparan', async (c) => {
       async function umumkan(p) {
         paparPanggilan(p.no, true, p.bilik);
         var mula = Date.now();
+        diag('umum', 'no=' + p.no + ' bilik=' + p.bilik + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState + ' ctx=' + (audioCtx && audioCtx.state));
         if (bunyiAktif) {
           await loceng();
+          diag('loceng', 'ctx=' + (audioCtx && audioCtx.state));
           var url = null;
-          if (BM) { try { url = await ambilSuaraMelayu(p.no, p.bilik); } catch (e) { url = null; } }
+          if (BM) { try { url = await ambilSuaraMelayu(p.no, p.bilik); diag('suara_ms', 'ok'); } catch (e) { url = null; diag('suara_ms', 'gagal ' + (e && e.message)); } }
           for (var kali = 0; kali < 2; kali++) {
             var ok = false;
             if (url) ok = await mainFail(url);
-            if (!ok) await sebutDenganPeranti(p.no, p.bilik);
+            if (!ok) { diag('peranti', 'guna suara peranti'); await sebutDenganPeranti(p.no, p.bilik); }
             if (kali === 0) await tunggu(2200);
           }
         }
@@ -327,12 +359,13 @@ paparanRoute.get('/paparan', async (c) => {
             }
             baharu.sort(function (a, b) { return a.masa - b.masa; });
             for (var bj = 0; bj < baharu.length; bj++) barisan.push(baharu[bj]);
-            if (baharu.length) jalankanBarisan();
+            if (baharu.length) { diag('baharu', JSON.stringify(baharu.map(function (x) { return x.no + '/' + x.bilik; })) + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState); jalankanBarisan(); }
             return;
           }
           var kunci = d.no_giliran === null ? '' : d.no_giliran + '|' + (d.masa || '');
           if (kunci && kunci !== kunciTerakhir) {
             kunciTerakhir = kunci;
+            diag('baharu', d.no_giliran + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState);
             barisan.push({ no: d.no_giliran });
             jalankanBarisan();
           } else if (!kunci) {
@@ -340,7 +373,7 @@ paparanRoute.get('/paparan', async (c) => {
           }
         }).catch(function () {
           gagalBerturut++;
-          if (gagalBerturut >= 3) putusEl.style.display = 'block';
+          if (gagalBerturut >= 3) { putusEl.style.display = 'block'; if (gagalBerturut === 3) diag('putus', 'poll gagal 3x'); }
         });
       }
 
@@ -351,14 +384,17 @@ paparanRoute.get('/paparan', async (c) => {
           elSuara = new Audio();
           elSuara.src = 'data:audio/wav;base64,UklGRiQAAABXQVZFZm10IBAAAAABAAEAQB8AAEAfAAABAAgAZGF0YQAAAAA=';
           var pr = elSuara.play(); if (pr && pr.catch) pr.catch(function () {});
+          if (pr && pr.then) pr.then(function () { diag('aktif_wav', 'ok'); }, function (er) { diag('aktif_wav', 'tolak ' + (er && er.name)); });
         } catch (e) {}
         try { var uji = new SpeechSynthesisUtterance(' '); uji.volume = 0; window.speechSynthesis.speak(uji); kemaskiniSenaraiSuara(); } catch (e) {}
         try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); } catch (e) {}
         bunyiAktif = true;
         btnAktif.style.display = 'none';
         kunciSkrin();
+        diag('aktif', 'ctx=' + (audioCtx && audioCtx.state) + ' vis=' + document.visibilityState + ' suaraPeranti=' + suaraSenarai.length);
       });
-      document.addEventListener('visibilitychange', function () { if (!document.hidden) { kunciSkrin(); kemaskini(); } });
+      document.addEventListener('visibilitychange', function () { diag('vis', document.visibilityState); if (!document.hidden) { kunciSkrin(); kemaskini(); } });
+      diag('muat', 'vis=' + document.visibilityState + ' skrin=' + screen.width + 'x' + screen.height + ' bilik=' + BILIK_N);
 
       // Skrin sentiasa dikemas kini walaupun bunyi belum diaktifkan.
       kemaskini();
