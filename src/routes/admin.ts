@@ -6,7 +6,7 @@ import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, 
 import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
-import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik } from '../telefon';
+import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPenghantar, balikAdminSelamat } from '../telefon';
 import { muatWaDihantar, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
@@ -81,16 +81,31 @@ function noTelefonWa(noTelefon: string): string {
   return digit;
 }
 
+// Kotak pilih "telefon ini guna no. yang mana" — hanya muncul bila 2 atau lebih
+// nombor berdaftar. Pilihan disimpan dalam kuki pada telefon itu, jadi setiap
+// staf pilih sekali sahaja; nombor itu yang disebut dalam mesej Terima Kasih.
+function pemilihPenghantarHtml(lang: Lang, senarai: string[], dipilih: string | null, balikKe: string): string {
+  if (senarai.length < 2) return '';
+  const pilihan = senarai.map((n) => `<option value="${escapeHtml(n)}"${n === dipilih ? ' selected' : ''}>${escapeHtml(formatNoPapar(n))}</option>`).join('');
+  return `<form method="post" action="/admin/wa-penghantar" style="margin:0 0 12px;padding:10px 12px;border-radius:10px;background:var(--brand-pale);">
+      <input type="hidden" name="balik" value="${escapeHtml(balikKe)}" />
+      <label style="margin-top:0;font-weight:700;">${t(lang, '📱 Telefon ini hantar guna no. WhatsApp:')}</label>
+      <select name="no" onchange="this.form.submit()">${pilihan}</select>
+      <noscript><button type="submit">${t(lang, 'Simpan')}</button></noscript>
+      <p class="muted" style="margin:6px 0 0;font-size:.82rem;">${t(lang, 'Pilih sekali di setiap telefon staf. Nombor ini yang disebut dalam mesej Terima Kasih.')}</p>
+    </form>`;
+}
+
 // Butang WhatsApp "terima kasih atas pendaftaran" untuk senarai admin. Pautan
 // wa.me membuka WhatsApp pada telefon admin dengan mesej siap ditulis — admin
 // tekan hantar. Nombor tak sah (data lama) papar nota, bukan butang rosak.
-function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah: Set<string> | undefined, noWaKlinik: string[]): string {
+function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah: Set<string> | undefined, penghantar: string | null): string {
   const wa = nomborWaSah(noTelefon);
   if (!wa) return `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`;
-  const senaraiNo = noWaKlinik.map(formatNoPapar).join(' / ');
+  const noPapar = penghantar ? formatNoPapar(penghantar) : '';
   const mesej = lang === 'en'
-    ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health.${senaraiNo ? ` For any questions, contact us on WhatsApp ${senaraiNo}.` : ''}`
-    : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat.${senaraiNo ? ` Sebarang pertanyaan, hubungi kami di WhatsApp ${senaraiNo}.` : ''}`;
+    ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health.${noPapar ? ` For any questions, contact us on WhatsApp ${noPapar}.` : ''}`
+    : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat.${noPapar ? ` Sebarang pertanyaan, hubungi kami di WhatsApp ${noPapar}.` : ''}`;
   return `<a class="btn btn-secondary${kelasWa(waSudah, 'terima:' + wa)}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
@@ -613,12 +628,13 @@ adminRoute.get('/admin/pelanggan', async (c) => {
       `;
 
   const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
+  const penghantar = pilihPenghantar(noWaKlinik, getCookie(c, 'wa_penghantar'));
   const senarai = pelanggan.map((r: any) => `
     <div class="row" style="padding:7px 0;">
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
         <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span><br/>
-        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah, noWaKlinik)}
+        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah, penghantar)}
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
@@ -628,6 +644,7 @@ adminRoute.get('/admin/pelanggan', async (c) => {
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     <div class="card">
       <h2>${t(lang, 'Senarai Pelanggan')}</h2>
+      ${pemilihPenghantarHtml(lang, noWaKlinik, penghantar, '/admin/pelanggan')}
       <form method="get" action="/admin/pelanggan" style="margin-bottom:10px;">
         <input name="q" placeholder="${t(lang, 'Cari nama / no. telefon / no. K/P')}" value="${escapeHtml(q)}" />
       </form>
@@ -651,6 +668,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${p.token}`;
   const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
+  const penghantar = pilihPenghantar(noWaKlinik, getCookie(c, 'wa_penghantar'));
   const lawatan = await db`
     SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
     FROM pesakit_giliran g
@@ -680,7 +698,8 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <h2>${escapeHtml(p.nama)}</h2>
       <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
       <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
-      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah, noWaKlinik)}
+      ${pemilihPenghantarHtml(lang, noWaKlinik, penghantar, '/admin/pelanggan/' + id)}
+      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah, penghantar)}
       <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>
@@ -1964,7 +1983,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
     </div>
     <div class="card">
       <h2 style="margin-top:0;">${t(lang, '📱 No. WhatsApp Klinik')}</h2>
-      <p class="muted">${t(lang, 'Sehingga 3 nombor. Nombor ini disebut dalam mesej "Terima Kasih" supaya pesakit tahu hendak balas ke mana. Mesej tetap keluar daripada WhatsApp telefon yang menekan butang — jadi tekan butang pada telefon klinik yang ada WhatsApp nombor ini.')}</p>
+      <p class="muted">${t(lang, 'Daftar sehingga 3 nombor — satu untuk setiap telefon staf. Di Senarai Pelanggan, setiap telefon pilih sekali nombornya sendiri, dan mesej "Terima Kasih" akan sebut nombor telefon yang menghantar. Mesej keluar daripada WhatsApp telefon yang menekan butang.')}</p>
       ${waFlash}
       <form method="post" action="/admin/tetapan/wa">
         ${[0, 1, 2].map((i) => `<label>${t(lang, 'No. WhatsApp')} ${i + 1}${i === 0 ? '' : ' (' + t(lang, 'pilihan') + ')'}</label>
@@ -2007,6 +2026,15 @@ adminRoute.get('/admin/tetapan', async (c) => {
     </script>
   `;
   return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/wa-penghantar', async (c) => {
+  const form = await c.req.formData();
+  const balik = balikAdminSelamat(form.get('balik'));
+  const no = String(form.get('no') ?? '');
+  const berdaftar = await muatNoWaKlinik(sql(c.env));
+  if (berdaftar.includes(no)) c.header('Set-Cookie', setCookie('wa_penghantar', no, 365));
+  return c.redirect(balik);
 });
 
 adminRoute.post('/admin/tetapan/wa', async (c) => {

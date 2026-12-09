@@ -70,3 +70,18 @@ export function semakNamaTelefon(nama: unknown, tel: unknown): string | null {
   if (!nomborWaSah(tel)) return 'Sila isi no. telefon bimbit yang sah, contoh 012-3456789.';
   return null;
 }
+
+// Nombor penghantar: telefon staf memilih sekali (disimpan dalam kuki di telefon
+// itu) yang mana satu daripada nombor berdaftar ialah nombornya. Pilihan yang
+// tak lagi berdaftar (cth. nombor sudah ditukar di Tetapan) jatuh balik ke
+// nombor pertama. Senarai kosong -> null (mesej tak sebut nombor).
+export function pilihPenghantar(senarai: string[], kuki?: string): string | null {
+  if (kuki && senarai.includes(kuki)) return kuki;
+  return senarai[0] ?? null;
+}
+
+// Hanya benarkan balik ke halaman admin sendiri (elak pautan lencongan luar).
+export function balikAdminSelamat(balik: unknown): string {
+  const b = String(balik ?? '');
+  return /^\/admin(?:\/[A-Za-z0-9_\-\/?=&%.]*)?$/.test(b) && !b.includes('//') ? b : '/admin/pelanggan';
+}
