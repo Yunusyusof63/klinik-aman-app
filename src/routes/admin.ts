@@ -6,7 +6,7 @@ import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, 
 import { buatSijilMcPdf } from '../pdf';
 import { ocrPerbelanjaan } from '../ocr';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
-import { nomborWaSah, NO_WA_KLINIK_PAPAR } from '../telefon';
+import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik } from '../telefon';
 import { muatWaDihantar, kelasWa, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
@@ -84,12 +84,13 @@ function noTelefonWa(noTelefon: string): string {
 // Butang WhatsApp "terima kasih atas pendaftaran" untuk senarai admin. Pautan
 // wa.me membuka WhatsApp pada telefon admin dengan mesej siap ditulis — admin
 // tekan hantar. Nombor tak sah (data lama) papar nota, bukan butang rosak.
-function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah?: Set<string>): string {
+function butangWaTerimaKasih(lang: Lang, namaKlinik: string, nama: string, noTelefon: string, waSudah: Set<string> | undefined, noWaKlinik: string[]): string {
   const wa = nomborWaSah(noTelefon);
   if (!wa) return `<span class="muted" style="font-size:.8rem;">${t(lang, 'No. telefon tidak sah — tiada butang WhatsApp')}</span>`;
+  const senaraiNo = noWaKlinik.map(formatNoPapar).join(' / ');
   const mesej = lang === 'en'
-    ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health. For any questions, contact us on WhatsApp ${NO_WA_KLINIK_PAPAR}.`
-    : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat. Sebarang pertanyaan, hubungi kami di WhatsApp ${NO_WA_KLINIK_PAPAR}.`;
+    ? `Hello ${nama}, thank you for registering at ${namaKlinik}. We wish you good health.${senaraiNo ? ` For any questions, contact us on WhatsApp ${senaraiNo}.` : ''}`
+    : `Salam ${nama}, terima kasih kerana mendaftar di ${namaKlinik}. Semoga anda sentiasa sihat.${senaraiNo ? ` Sebarang pertanyaan, hubungi kami di WhatsApp ${senaraiNo}.` : ''}`;
   return `<a class="btn btn-secondary${kelasWa(waSudah, 'terima:' + wa)}" ${atrWa('terima:' + wa)} style="margin-top:6px;background:#25D366;border-color:#1ebe57;color:#fff;" target="_blank" rel="noopener" href="https://wa.me/${wa}?text=${encodeURIComponent(mesej)}">${t(lang, '💬 Hantar Terima Kasih')}</a>`;
 }
 
@@ -611,13 +612,13 @@ adminRoute.get('/admin/pelanggan', async (c) => {
         ORDER BY p.dicipta_pada DESC
       `;
 
-  const waSudah = await muatWaDihantar(db);
+  const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
   const senarai = pelanggan.map((r: any) => `
     <div class="row" style="padding:7px 0;">
       <span>
         <a href="/admin/pelanggan/${r.id}" style="text-decoration:none;"><b>${escapeHtml(r.nama)}</b></a><br/>
         <span class="muted">${escapeHtml(r.no_telefon)}${r.no_kp ? ' &middot; ' + escapeHtml(r.no_kp) : ''} &middot; ${r.jumlah_lawatan} ${t(lang, 'lawatan')}</span><br/>
-        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah)}
+        ${butangWaTerimaKasih(lang, tetapan.nama_klinik, r.nama, r.no_telefon, waSudah, noWaKlinik)}
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada pelanggan dijumpai.')}</p>`;
@@ -649,7 +650,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
   const p = rows[0] as any;
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${p.token}`;
-  const waSudah = await muatWaDihantar(db);
+  const [waSudah, noWaKlinik] = await Promise.all([muatWaDihantar(db), muatNoWaKlinik(db)]);
   const lawatan = await db`
     SELECT g.id, g.no_giliran, g.status, g.dicipta_pada, r.diagnosis
     FROM pesakit_giliran g
@@ -679,7 +680,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <h2>${escapeHtml(p.nama)}</h2>
       <p class="muted">${t(lang, 'No. K/P: ')}${escapeHtml(p.no_kp || '-')}</p>
       <p class="muted">${t(lang, 'No. Telefon: ')}${escapeHtml(p.no_telefon)}</p>
-      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah)}
+      ${butangWaTerimaKasih(lang, tetapan.nama_klinik, p.nama, p.no_telefon, waSudah, noWaKlinik)}
       <p class="muted">${t(lang, 'Alamat: ')}${escapeHtml(p.alamat || '-')}</p>
       <p class="muted">${t(lang, 'Daftar sejak: ')}${new Date(p.dicipta_pada).toLocaleDateString('ms-MY')}</p>
     </div>
@@ -1902,6 +1903,13 @@ adminRoute.get('/admin/tetapan', async (c) => {
     token: ['ralat', t(lang, 'Telegram menolak token ini. Semak semula token daripada @BotFather.')],
     webhook: ['ralat', t(lang, 'Gagal pasang sambungan dengan Telegram. Cuba lagi sebentar lagi.')],
   };
+  const noWaKlinik = await muatNoWaKlinik(sql(c.env));
+  const waMesej: Record<string, [string, string]> = {
+    ok: ['ok', t(lang, '✅ No. WhatsApp klinik disimpan.')],
+    tidaksah: ['ralat', t(lang, 'Ada nombor tidak sah. Guna nombor telefon bimbit, contoh 012-345 6789.')],
+  };
+  const waPilih = waMesej[c.req.query('wa') || ''];
+  const waFlash = waPilih ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;font-weight:600;${waPilih[0] === 'ok' ? 'background:var(--brand-pale);color:var(--brand-dark);' : 'background:#fdecea;color:var(--danger);'}">${waPilih[1]}</div>` : '';
   const tgPilih = tgMesej[c.req.query('tg') || ''];
   const tgFlash = tgPilih ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;font-weight:600;${tgPilih[0] === 'ok' ? 'background:var(--brand-pale);color:var(--brand-dark);' : 'background:#fdecea;color:var(--danger);'}">${tgPilih[1]}</div>` : '';
   const body = `
@@ -1955,6 +1963,16 @@ adminRoute.get('/admin/tetapan', async (c) => {
       </form>
     </div>
     <div class="card">
+      <h2 style="margin-top:0;">${t(lang, '📱 No. WhatsApp Klinik')}</h2>
+      <p class="muted">${t(lang, 'Sehingga 3 nombor. Nombor ini disebut dalam mesej "Terima Kasih" supaya pesakit tahu hendak balas ke mana. Mesej tetap keluar daripada WhatsApp telefon yang menekan butang — jadi tekan butang pada telefon klinik yang ada WhatsApp nombor ini.')}</p>
+      ${waFlash}
+      <form method="post" action="/admin/tetapan/wa">
+        ${[0, 1, 2].map((i) => `<label>${t(lang, 'No. WhatsApp')} ${i + 1}${i === 0 ? '' : ' (' + t(lang, 'pilihan') + ')'}</label>
+        <input name="no_wa_${i + 1}" type="tel" inputmode="tel" autocomplete="off" value="${escapeHtml(noWaKlinik[i] ? formatNoPapar(noWaKlinik[i]) : '')}" placeholder="${t(lang, 'cth. 012-345 6789')}" />`).join('')}
+        <button type="submit">${t(lang, 'Simpan No. WhatsApp')}</button>
+      </form>
+    </div>
+    <div class="card">
       <h2 style="margin-top:0;">${t(lang, '🔔 Notifikasi Telegram')}</h2>
       <p class="muted">${t(lang, 'Sambungkan bot Telegram klinik supaya pesakit dapat mesej bila giliran hampir tiba dan bila dipanggil, walaupun skrin tiket ditutup. Notifikasi telefon (tanpa Telegram) sudah aktif secara automatik.')}</p>
       ${tgFlash}
@@ -1989,6 +2007,15 @@ adminRoute.get('/admin/tetapan', async (c) => {
     </script>
   `;
   return c.html(page({ title: t(lang, 'Tetapan Klinik'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.post('/admin/tetapan/wa', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const semak = semakNoWaKlinik([1, 2, 3].map((i) => form.get('no_wa_' + i)));
+  if (semak.ralat !== undefined) return c.redirect('/admin/tetapan?wa=tidaksah');
+  await db`UPDATE tetapan_klinik SET no_wa_klinik = ${semak.nombor.join(',')} WHERE id = 1`;
+  return c.redirect('/admin/tetapan?wa=ok');
 });
 
 adminRoute.post('/admin/tetapan/telegram', async (c) => {
