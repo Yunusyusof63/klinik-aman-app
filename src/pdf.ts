@@ -71,6 +71,38 @@ function lukisNoSiri(page: PDFPage, label: string, nombor: string, font: PDFFont
   page.drawText(nombor, { x: kanan - wNo, y: atas - 45, size: 13, font: bold, color: rgb(0.06, 0.32, 0.2) });
 }
 
+// Alamat klinik: ikut baris yang ditaip di kotak Tetapan (Enter = baris baharu) dan
+// bungkus baris yang terlalu panjang supaya tak melimpah keluar kertas.
+const LEBAR_ALAMAT_RESIT = 300;
+const LEBAR_ALAMAT_SIJIL = 420;
+const SAIZ_ALAMAT = 9;
+const JARAK_ALAMAT = 4; // jarak antara baris alamat (lebih rapat daripada baris biasa)
+
+function pecahAlamat(alamat: string | null | undefined, font: PDFFont, lebarMaks: number): string[] {
+  const hasil: string[] = [];
+  for (const mentah of String(alamat || '').split(/\r?\n/)) {
+    const baris = mentah.trim();
+    if (!baris) continue;
+    let semasa = '';
+    for (const perkataan of baris.split(/\s+/)) {
+      const calon = semasa ? semasa + ' ' + perkataan : perkataan;
+      if (semasa && font.widthOfTextAtSize(calon, SAIZ_ALAMAT) > lebarMaks) {
+        hasil.push(semasa);
+        semasa = perkataan;
+      } else {
+        semasa = calon;
+      }
+    }
+    if (semasa) hasil.push(semasa);
+  }
+  return hasil;
+}
+
+// Ruang tambahan (pt) yang diperlukan oleh baris alamat kedua dan seterusnya.
+function ruangAlamatTambahan(bil: number): number {
+  return Math.max(0, bil - 1) * (SAIZ_ALAMAT + JARAK_ALAMAT);
+}
+
 export async function buatResitPdf(opts: {
   tetapan: TetapanKlinik;
   noResit: string;
@@ -82,12 +114,13 @@ export async function buatResitPdf(opts: {
   const lebarMuka = 420;
   const doc = await PDFDocument.create();
   const logo = await embedLogoKlinik(doc, opts.tetapan);
-  const tinggiHalaman = logo ? 560 - BARIS_NAMA_RESIT : 560;
-  const page = doc.addPage([lebarMuka, tinggiHalaman]);
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const barisAlamat = pecahAlamat(opts.tetapan.alamat, font, LEBAR_ALAMAT_RESIT);
+  const tinggiHalaman = (logo ? 560 - BARIS_NAMA_RESIT : 560) + ruangAlamatTambahan(barisAlamat.length);
+  const page = doc.addPage([lebarMuka, tinggiHalaman]);
   let y = tinggiHalaman - 40;
-  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean } = {}) => {
+  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean; gap?: number } = {}) => {
     const size = opts2.size ?? 11;
     const f = opts2.f ?? font;
     let x = opts2.x ?? 40;
@@ -96,7 +129,7 @@ export async function buatResitPdf(opts: {
       x = (lebarMuka - w) / 2;
     }
     page.drawText(text, { x, y, size, font: f, color: opts2.color ?? rgb(0.05, 0.05, 0.05) });
-    y -= size + 8;
+    y -= size + (opts2.gap ?? 8);
   };
 
   lukisNoSiri(page, 'No. Resit', opts.noResit, font, bold, 40);
@@ -105,7 +138,7 @@ export async function buatResitPdf(opts: {
     y -= 22; // tanpa logo: turunkan sedikit supaya nama klinik tak bertembung dengan no. siri
     draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   }
-  draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
+  barisAlamat.forEach((b, i) => draw(b, { size: SAIZ_ALAMAT, color: rgb(0.35, 0.35, 0.35), center: true, gap: i < barisAlamat.length - 1 ? JARAK_ALAMAT : undefined }));
   if (opts.tetapan.no_telefon) draw(`Tel: ${opts.tetapan.no_telefon}`, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   y -= 10;
   draw('RESIT RASMI', { size: 13, f: bold, center: true });
@@ -140,12 +173,13 @@ export async function buatSijilMcPdf(opts: {
   // seukuran logo supaya ruang cop/tandatangan di bawah tidak terpotong.
   const logo = await embedLogoKlinik(doc, opts.tetapan);
   // Dengan logo: ruang logo tolak baris nama (tak dilukis). Tanpa logo: ruang kecil supaya nama klinik tak bertembung dengan no. siri.
-  const tambahan = logo ? LOGO_TINGGI + 6 - BARIS_NAMA_SIJIL : 22;
-  const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
+  const barisAlamat = pecahAlamat(opts.tetapan.alamat, font, LEBAR_ALAMAT_SIJIL);
+  const tambahan = (logo ? LOGO_TINGGI + 6 - BARIS_NAMA_SIJIL : 22) + ruangAlamatTambahan(barisAlamat.length);
+  const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   let y = 380 + tambahan;
-  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean } = {}) => {
+  const draw = (text: string, opts2: { size?: number; f?: typeof font; x?: number; color?: ReturnType<typeof rgb>; center?: boolean; gap?: number } = {}) => {
     const size = opts2.size ?? 11;
     const f = opts2.f ?? font;
     let x = opts2.x ?? 50;
@@ -154,7 +188,7 @@ export async function buatSijilMcPdf(opts: {
       x = (595 - w) / 2;
     }
     page.drawText(text, { x, y, size, font: f, color: opts2.color ?? rgb(0.05, 0.05, 0.05) });
-    y -= size + 10;
+    y -= size + (opts2.gap ?? 10);
   };
 
   lukisNoSiri(page, 'No. Sijil', opts.noSijil || '', font, bold, 50);
@@ -163,7 +197,7 @@ export async function buatSijilMcPdf(opts: {
     y -= 22;
     draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   }
-  draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
+  barisAlamat.forEach((b, i) => draw(b, { size: SAIZ_ALAMAT, color: rgb(0.35, 0.35, 0.35), center: true, gap: i < barisAlamat.length - 1 ? JARAK_ALAMAT : undefined }));
   if (opts.tetapan.no_pendaftaran_klinik) draw(`No. Pendaftaran: ${opts.tetapan.no_pendaftaran_klinik}`, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
   y -= 10;
   draw('SIJIL CUTI SAKIT', { size: 15, f: bold, center: true });

@@ -2118,7 +2118,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <label>${t(lang, 'Nama Klinik')}</label>
         <input name="nama_klinik" value="${escapeHtml(tetapan.nama_klinik)}" required />
         <label>${t(lang, 'Alamat')}</label>
-        <textarea name="alamat" rows="2" required>${escapeHtml(tetapan.alamat)}</textarea>
+        <textarea name="alamat" rows="3" required>${escapeHtml(tetapan.alamat)}</textarea>
         <label>${t(lang, 'No. Telefon')}</label>
         <input name="no_telefon" value="${escapeHtml(tetapan.no_telefon)}" />
         <label>${t(lang, 'Nama Doktor')}</label>
