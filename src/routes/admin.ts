@@ -289,8 +289,10 @@ adminRoute.get('/admin', async (c) => {
           (r) => `
     <div class="giliran2-row">
       <span class="giliran2-no">#${r.no_giliran}</span>
-      <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
-      <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? t(lang, 'Sedang Dilayan') : t(lang, 'Menunggu')}</span>
+      <span class="giliran2-info">
+        <span class="giliran2-nama">${escapeHtml(r.nama)}</span>
+        <span class="badge ${r.status === 'dipanggil' ? 'badge-dipanggil' : 'badge-menunggu'}">${r.status === 'dipanggil' ? t(lang, 'Sedang Dilayan') : t(lang, 'Menunggu')}</span>
+      </span>
       ${
         r.status === 'dipanggil'
           ? `<form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Selesai')}</button></form>`

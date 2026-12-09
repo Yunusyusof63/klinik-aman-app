@@ -163,7 +163,8 @@ export function baseStyles(): string {
     .giliran2-row { display:flex; align-items:center; gap:8px; padding:11px 0; border-bottom:1px solid var(--line); font-size:.86rem; }
     .giliran2-row:last-of-type { border-bottom:none; }
     .giliran2-no { flex:none; width:44px; font-weight:800; color:var(--brand-dark); }
-    .giliran2-nama { flex:1; min-width:0; font-weight:600; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .giliran2-info { flex:1; min-width:0; display:flex; flex-direction:column; align-items:flex-start; gap:4px; }
+    .giliran2-nama { font-weight:600; line-height:1.3; white-space:normal; overflow-wrap:anywhere; }
     .giliran2-row form, .giliran2-row button { margin:0; }
     .giliran2-row button { padding:6px 13px; font-size:.78rem; }
     .btn-panggil-semua { width:100%; background:var(--gold); color:var(--brand-dark); margin:12px 0 2px; padding:12px; font-weight:700; display:flex; align-items:center; justify-content:center; gap:7px; }
