@@ -103,6 +103,8 @@ const KAMUS: Record<string, string> = {
   'Sila isi no. telefon bimbit yang sah, contoh 012-3456789.': 'Please enter a valid mobile number, e.g. 012-3456789.',
   'Kembali & betulkan': 'Go back & fix',
   '💬 Hantar Terima Kasih': '💬 Send Thank-You',
+  ' ⚠️ Imbasan mungkin tersilap baca nama/no. K/P. No. telefon diisi daripada rekod lawatan lepas yang hampir sama — sila semak nama, no. K/P dan telefon.': ' ⚠️ The scan may have misread the name/IC no. The phone number was filled from a very similar record from a previous visit — please check the name, IC no. and phone.',
+  'Untuk bacaan tepat: letak MyKad memenuhi bingkai, dekat, cahaya cukup, tak senget dan tak silau.': 'For an accurate scan: fill the frame with the MyKad, hold it close, with good light, straight and without glare.',
   '📱 No. WhatsApp Klinik': '📱 Clinic WhatsApp Numbers',
   'Daftar sehingga 3 nombor — satu untuk setiap telefon staf. Di Senarai Pelanggan, setiap telefon pilih sekali nombornya sendiri, dan mesej "Terima Kasih" akan sebut nombor telefon yang menghantar. Mesej keluar daripada WhatsApp telefon yang menekan butang.': 'Register up to 3 numbers — one for each staff phone. In the Customer List, each phone picks its own number once, and the "Thank You" message will show the number of the phone that sends it. The message is sent from the WhatsApp of the phone that taps the button.',
   '📱 Telefon ini hantar guna no. WhatsApp:': '📱 This phone sends using WhatsApp no.:',

@@ -3,6 +3,7 @@ import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml, avatarKlinikHtml } from '../layout';
 import { ocrMyKad } from '../ocr';
+import { pilihTelefonKabur } from '../ickabur';
 import { buatResitPdf } from '../pdf';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
@@ -84,9 +85,10 @@ async function scanIc(sisi, inputId, statusId) {
     if (data.alamat) { document.getElementById('alamat').value = data.alamat; dikesan.push(lblAlamat); } else { tidakDikesan.push(lblAlamat); }
     // Pesakit lama: no. telefon diambil daripada lawatan lepas (padanan no. K/P).
     let telAuto = false;
+    const telKabur = !!data.telefon_kabur;
     if (data.no_telefon && elTel && !elTel.value) { elTel.value = data.no_telefon; elTel.dataset.auto = '1'; telAuto = true; }
     if (dikesan.length && !tidakDikesan.length) {
-      status.textContent = ${JSON.stringify(t(lang, 'Imbasan selesai ('))} + dikesan.join(', ') + ${JSON.stringify(t(lang, '). Sila semak & betulkan jika perlu.'))} + (telAuto ? ${JSON.stringify(t(lang, ' No. telefon diisi automatik daripada lawatan lepas — sila semak.'))} : '');
+      status.textContent = ${JSON.stringify(t(lang, 'Imbasan selesai ('))} + dikesan.join(', ') + ${JSON.stringify(t(lang, '). Sila semak & betulkan jika perlu.'))} + (telAuto ? (telKabur ? ${JSON.stringify(t(lang, ' ⚠️ Imbasan mungkin tersilap baca nama/no. K/P. No. telefon diisi daripada rekod lawatan lepas yang hampir sama — sila semak nama, no. K/P dan telefon.'))} : ${JSON.stringify(t(lang, ' No. telefon diisi automatik daripada lawatan lepas — sila semak.'))}) : '');
     } else if (dikesan.length) {
       status.textContent = '⚠️ ' + ${JSON.stringify(t(lang, 'Hanya '))} + dikesan.join(', ') + ${JSON.stringify(t(lang, ' dikesan. '))} + tidakDikesan.join(', ') + ${JSON.stringify(t(lang, ' TIDAK dikesan — sila isi manual & semak semua field dengan teliti.'))};
     } else {
@@ -175,7 +177,7 @@ giliranRoute.get('/giliran', async (c) => {
     <p class="muted" style="text-align:center;">${t(lang, 'Dah pernah daftar? Guna ')}<b>${t(lang, 'pautan peribadi')}</b>${t(lang, ' yang diberi masa daftar dulu — tak payah isi borang ini lagi.')}</p>
     <div class="card">
       <h2>${t(lang, 'Pendaftaran Pantas — Scan IC')}</h2>
-      <p class="muted">${t(lang, 'Snap gambar MyKad (depan) untuk auto isi nama, no. K/P & alamat. Boleh skip dan isi manual.')}</p>
+      <p class="muted">${t(lang, 'Snap gambar MyKad (depan) untuk auto isi nama, no. K/P & alamat. Boleh skip dan isi manual.')} ${t(lang, 'Untuk bacaan tepat: letak MyKad memenuhi bingkai, dekat, cahaya cukup, tak senget dan tak silau.')}</p>
       <label>${t(lang, 'Gambar MyKad (Depan — nama, no. K/P & alamat)')}</label>
       <label for="ic_depan" class="btn" style="display:flex;align-items:center;justify-content:center;gap:8px;">📷 ${t(lang, 'Snap Gambar MyKad')}</label>
       <input id="ic_depan" type="file" accept="image/*" capture="environment" onchange="scanIc('depan','ic_depan','status_depan')" style="position:absolute;width:1px;height:1px;padding:0;margin:-1px;overflow:hidden;clip:rect(0,0,0,0);white-space:nowrap;border:0;" />
@@ -234,7 +236,24 @@ giliranRoute.post('/giliran/ocr-ic', async (c) => {
             AND coalesce(p.no_telefon, '') <> ''
           ORDER BY (SELECT max(g.dicipta_pada) FROM pesakit_giliran g WHERE g.profil_id = p.id) DESC NULLS LAST, p.id DESC
           LIMIT 1`;
-        if (cari.length) data.no_telefon = (cari[0] as any).no_telefon as string;
+        if (cari.length) {
+          data.no_telefon = (cari[0] as any).no_telefon as string;
+        } else if (data?.nama) {
+          // Padanan tepat tiada: mungkin OCR tersilap baca beberapa digit/huruf
+          // pada pesakit lama. Cari yang 4 digit terakhir sama PERSIS, kemudian
+          // semak nama & digit lain secara kabur (lihat src/ickabur.ts).
+          const calon = await db`
+            SELECT p.nama, p.no_kp, p.no_telefon FROM pesakit_profil p
+            WHERE coalesce(p.no_telefon, '') <> ''
+              AND length(regexp_replace(coalesce(p.no_kp, ''), '[^0-9]', '', 'g')) = 12
+              AND right(regexp_replace(coalesce(p.no_kp, ''), '[^0-9]', '', 'g'), 4) = ${digitKp.slice(8)}
+            LIMIT 50`;
+          const tel = pilihTelefonKabur(digitKp, String(data.nama), calon as any[]);
+          if (tel) {
+            data.no_telefon = tel;
+            data.telefon_kabur = true;
+          }
+        }
       } catch {
         // Gagal cari telefon tak patut batalkan imbasan.
       }
