@@ -296,7 +296,9 @@ function labelJangkaanTiba(lang: Lang, minit: number | null | undefined): string
 function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
   const lang = opts.lang;
   const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
-  const gated = !!opts.gated;
+  const selesai = opts.status === 'selesai';
+  // Tiket yang sudah selesai tiada nombor untuk dilindungi — terus papar skrin selesai.
+  const gated = !!opts.gated && !selesai;
   const adaQr = !!opts.qrBayaranUrl;
   const huruf = (opts.namaKlinik || 'K').trim().charAt(0).toUpperCase() || 'K';
   return `
@@ -331,8 +333,13 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
             </div>
           </div>
         </div>
-        ${opts.status === 'menunggu' ? `<p class="muted" style="text-align:center;margin:0 0 10px;">${t(lang, 'Jangkaan sampai klinik: ')}<b>${escapeHtml(labelJangkaanTiba(lang, opts.jangkaanTibaMinit))}</b></p>` : ''}
-        <div class="tiket-number-section">
+        ${opts.status === 'menunggu' ? `<p id="jangkaan-tiba" class="muted" style="text-align:center;margin:0 0 10px;">${t(lang, 'Jangkaan sampai klinik: ')}<b>${escapeHtml(labelJangkaanTiba(lang, opts.jangkaanTibaMinit))}</b></p>` : ''}
+        <div id="bahagian-selesai" style="display:${selesai ? '' : 'none'};text-align:center;padding:26px 20px 30px;">
+          <div style="font-size:3rem;line-height:1;">✅</div>
+          <h2 style="margin:10px 0 6px;">${t(lang, 'Lawatan anda sudah selesai')}</h2>
+          <p class="muted" style="margin:0;">${t(lang, 'Terima kasih kerana berkunjung. Semoga anda sentiasa sihat.')}</p>
+        </div>
+        <div id="bahagian-nombor" class="tiket-number-section" style="${selesai ? 'display:none;' : ''}">
           <p class="tiket-number-label">${t(lang, 'Nombor Giliran Anda')}</p>
           <div class="queue-number" id="no-sendiri">${opts.noGiliran}</div>
           <button id="btn-aktif-bunyi" class="tiket-cta" style="margin-top:16px;width:100%;border:none;border-radius:14px;padding:18px;">
@@ -719,7 +726,16 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           jumlahEl.textContent = 'RM ' + Number(jumlahRm).toFixed(2);
         }
       }
-      if (lastStatus === 'selesai') paparBayaranJikaSelesai(null);
+      // Doktor tekan Selesai → nombor, butang sahkan, amaran "jangan tutup skrin"
+      // dan kad notifikasi hilang serta-merta; diganti mesej selesai. Kad bayaran
+      // (jika ada) kekal. Selamat dipanggil berulang kali.
+      function paparSelesai() {
+        var sembunyi = ['bahagian-nombor', 'kad-notif', 'status-bunyi', 'amaran-awal', 'jangkaan-tiba', 'ayat-tunggu', 'overlay-dipanggil'];
+        for (var i = 0; i < sembunyi.length; i++) { var e = document.getElementById(sembunyi[i]); if (e) e.style.display = 'none'; }
+        var sel = document.getElementById('bahagian-selesai');
+        if (sel) sel.style.display = '';
+      }
+      if (lastStatus === 'selesai') { paparSelesai(); paparBayaranJikaSelesai(null); }
 
       function bunyiLocengWebAudio() {
         try {
@@ -1012,6 +1028,7 @@ function statusBunyiBody(opts: { id: number | string; noGiliran: number; nama: s
           }
           if (data.status === 'selesai') {
             tutupPanggilan();
+            paparSelesai();
             lepasWakeLock();
             wlPapar('');
             try { localStorage.removeItem('giliranAktif'); } catch (e) {}
@@ -1208,7 +1225,7 @@ giliranRoute.post('/giliran', async (c) => {
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
   const body = `
-    <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
+    <p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
     ${pasangAppHtml(lang)}
@@ -1318,7 +1335,7 @@ giliranRoute.post('/p/:token/ambil', async (c) => {
   const { id, noGiliran, sedangDilayan, baki } = await ambilNomborGiliran(db, profil, jangkaanTibaMinit);
 
   const body = `
-    <p class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
+    <p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(profil.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>
     ${statusBunyiBody({ id, noGiliran, nama: profil.nama, status: 'menunggu', sedangDilayan, baki, jangkaanTibaMinit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
   `;

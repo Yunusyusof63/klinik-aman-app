@@ -302,6 +302,8 @@ const KAMUS: Record<string, string> = {
   "✅ Notifikasi telefon dihidupkan.": "✅ Phone notifications are on.",
   "✅ Telegram disambung.": "✅ Telegram connected.",
   "Notifikasi disekat. Buka tetapan pelayar → Notifikasi → Benarkan untuk laman ini.": "Notifications are blocked. Open browser settings → Notifications → Allow for this site.",
+  "Lawatan anda sudah selesai": "Your visit is complete",
+  "Terima kasih kerana berkunjung. Semoga anda sentiasa sihat.": "Thank you for visiting. We wish you good health.",
   "Lawatan hari ini": "Today's visits",
   "Sebelum ini": "Earlier",
   "lawatan terakhir": "last visit",
