@@ -2315,6 +2315,9 @@ adminRoute.post('/admin/tetapan', async (c) => {
     lokasi_lng: lokasiLng,
     radius_meter: radiusMeter,
   };
+  // Logo laman diubah/dipadam → buang versi bersih PDF yang lama supaya PDF tidak
+  // terus memakai logo lama. (Versi bersih baharu perlu disediakan semula.)
+  if (padamLogo || (failLogo && failLogo.size > 0)) kemaskini.logo_pdf_url = null;
   if (qrBayaranUrl !== undefined) kemaskini.qr_bayaran_url = qrBayaranUrl;
   if (tandatanganUrl !== undefined) kemaskini.tandatangan_doktor_url = tandatanganUrl;
   if (copUrl !== undefined) kemaskini.cop_klinik_url = copUrl;

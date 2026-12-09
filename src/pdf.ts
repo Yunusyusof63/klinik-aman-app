@@ -1,4 +1,4 @@
-import { PDFDocument, StandardFonts, rgb, type PDFImage } from 'pdf-lib';
+import { PDFDocument, StandardFonts, rgb, type PDFImage, type PDFPage } from 'pdf-lib';
 import type { TetapanKlinik } from './db';
 
 // Cuba benamkan logo klinik ke dalam PDF — terima URL data: (base64) atau
@@ -34,6 +34,26 @@ async function embedLogo(doc: PDFDocument, logoUrl: string | undefined | null): 
   }
 }
 
+// Logo klinik untuk dokumen PDF (resit dan sijil cuti sakit): satu tempat sahaja
+// supaya kedua-dua dokumen SENTIASA sama rupa dan saiz.
+// Utamakan logo_pdf_url (versi bersih: tanpa bingkai/kotak, latar telus). Jika
+// tiada atau tak boleh dibenamkan, guna logo_url asal. Tiada penyahkodan imej
+// dibuat di sini — hanya benam terus — supaya CPU Worker kekal ringan.
+const LOGO_TINGGI = 54;
+
+async function embedLogoKlinik(doc: PDFDocument, tetapan: TetapanKlinik): Promise<PDFImage | null> {
+  const bersih = await embedLogo(doc, tetapan.logo_pdf_url);
+  if (bersih) return bersih;
+  return embedLogo(doc, tetapan.logo_url);
+}
+
+// Lukis logo di tengah-atas; pulangkan nilai y baharu untuk teks seterusnya.
+function lukisLogoKlinik(page: PDFPage, logo: PDFImage, lebarMuka: number, y: number): number {
+  const logoW = (logo.width / logo.height) * LOGO_TINGGI;
+  page.drawImage(logo, { x: (lebarMuka - logoW) / 2, y: y - LOGO_TINGGI + 14, width: logoW, height: LOGO_TINGGI });
+  return y - LOGO_TINGGI - 6;
+}
+
 export async function buatResitPdf(opts: {
   tetapan: TetapanKlinik;
   noResit: string;
@@ -60,13 +80,8 @@ export async function buatResitPdf(opts: {
     y -= size + 8;
   };
 
-  const logo = await embedLogo(doc, opts.tetapan.logo_url);
-  if (logo) {
-    const logoH = 54;
-    const logoW = (logo.width / logo.height) * logoH;
-    page.drawImage(logo, { x: (lebarMuka - logoW) / 2, y: y - logoH + 14, width: logoW, height: logoH });
-    y -= logoH + 6;
-  }
+  const logo = await embedLogoKlinik(doc, opts.tetapan);
+  if (logo) y = lukisLogoKlinik(page, logo, lebarMuka, y);
 
   draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
@@ -102,9 +117,8 @@ export async function buatSijilMcPdf(opts: {
   const doc = await PDFDocument.create();
   // Logo klinik di bahagian atas (sama seperti resit). Muka surat dipanjangkan
   // seukuran logo supaya ruang cop/tandatangan di bawah tidak terpotong.
-  const logo = await embedLogo(doc, opts.tetapan.logo_url);
-  const logoH = 54;
-  const tambahan = logo ? logoH + 6 : 0;
+  const logo = await embedLogoKlinik(doc, opts.tetapan);
+  const tambahan = logo ? LOGO_TINGGI + 6 : 0;
   const page = doc.addPage([595, 420 + tambahan]); // A5 landscape-ish
   const font = await doc.embedFont(StandardFonts.Helvetica);
   const bold = await doc.embedFont(StandardFonts.HelveticaBold);
@@ -121,11 +135,7 @@ export async function buatSijilMcPdf(opts: {
     y -= size + 10;
   };
 
-  if (logo) {
-    const logoW = (logo.width / logo.height) * logoH;
-    page.drawImage(logo, { x: (595 - logoW) / 2, y: y - logoH + 14, width: logoW, height: logoH });
-    y -= logoH + 6;
-  }
+  if (logo) y = lukisLogoKlinik(page, logo, 595, y);
 
   draw(opts.tetapan.nama_klinik, { size: 16, f: bold, color: rgb(0.06, 0.32, 0.2), center: true });
   draw(opts.tetapan.alamat, { size: 9, color: rgb(0.35, 0.35, 0.35), center: true });
