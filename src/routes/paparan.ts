@@ -104,6 +104,7 @@ paparanRoute.get('/paparan', async (c) => {
   };
 
   const body = `
+    <script>/* Skrin TV: saiz tulisan ikut lebar tetingkap (vw), jadi JANGAN zum semula ke saiz telefon (lihat layout.ts). */try{var dz=document.documentElement;dz.style.zoom='';dz.className=dz.className.replace(' hp-desktop','');}catch(e){}</script>
     <style>
       .pp-wrap { max-width: 900px; margin: 0 auto; }
       .pp-no { font-size: clamp(7rem, 38vw, 22rem); line-height: 1; margin: 6px 0; }
