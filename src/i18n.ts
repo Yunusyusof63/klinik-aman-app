@@ -274,8 +274,8 @@ const KAMUS: Record<string, string> = {
   // ===== Admin: doktor =====
   'Tambah Doktor': 'Add Doctor',
   'Doktor Bilik Hari Ini': 'Doctor per Room Today',
-  'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya.': "Choose a doctor for each room. The payment and medical-leave forms will pre-select this doctor for that room's patients, unless the doctor called the patient with their own account.",
-  '— Tiada (ikut syif / lalai)': '— None (use shift / default)',
+  'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya. Bilik tanpa pilihan guna doktor lalai klinik.': "Choose a doctor for each room. The payment and medical-leave forms will pre-select this doctor for that room's patients, unless the doctor called the patient with their own account. Rooms with no choice use the clinic's default doctor.",
+  '— Tiada (guna doktor lalai klinik)': '— None (use clinic default doctor)',
   '— Bukan doktor': '— Not a doctor',
   'Akaun doktor:': 'Doctor account:',
   'Akaun doktor (pilihan)': 'Doctor account (optional)',

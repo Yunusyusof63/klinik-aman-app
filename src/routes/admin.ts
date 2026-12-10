@@ -313,7 +313,7 @@ adminRoute.get('/admin', async (c) => {
   const kadDoktorBilik = banyakBilik && doktorAktif.length
     ? `<div class="card" style="border-left:4px solid var(--teal);">
       <b>${t(lang, 'Doktor Bilik Hari Ini')}</b>
-      <p class="muted" style="margin:2px 0 10px;font-size:.82rem;">${t(lang, 'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya.')}</p>
+      <p class="muted" style="margin:2px 0 10px;font-size:.82rem;">${t(lang, 'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya. Bilik tanpa pilihan guna doktor lalai klinik.')}</p>
       ${Array.from({ length: nBilik }, (_, i) => {
         const b = i + 1;
         const dipilih = doktorBilikHariIni.get(b);
@@ -321,7 +321,7 @@ adminRoute.get('/admin', async (c) => {
           <span style="min-width:64px;font-weight:700;">${labelBilik(lang, b)}</span>
           <input type="hidden" name="bilik" value="${b}" />
           <select name="doktor_id" onchange="this.form.submit()" style="flex:1;margin:0;">
-            <option value="">${t(lang, '— Tiada (ikut syif / lalai)')}</option>
+            <option value="">${t(lang, '— Tiada (guna doktor lalai klinik)')}</option>
             ${doktorAktif.map((d: any) => `<option value="${d.id}"${dipilih === Number(d.id) ? ' selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
           </select>
           <noscript><button type="submit" class="btn-secondary">${t(lang, 'Simpan')}</button></noscript>
@@ -2720,7 +2720,8 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
 // Dropdown doktor untuk borang sijil cuti sakit. Susunan cadangan (yang pertama
 // sah menang): 1) doktor yang menekan Panggil dengan akaun dipautkan, 2) doktor
 // bilik hari ini bagi bilik pesakit (bila bilik ≥ 2), 3) doktor yang syifnya
-// meliputi waktu sekarang, 4) doktor lalai klinik. Dipakai oleh borang gabungan
+// meliputi waktu sekarang (tidak digunakan untuk pesakit yang ada bilik dalam klinik
+// berbilik banyak), 4) doktor lalai klinik. Dipakai oleh borang gabungan
 // bayaran + cuti sakit dan borang sijil asal.
 type KonteksDoktor = { doktorPanggil?: unknown; bilik?: unknown };
 async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any, konteks: KonteksDoktor = {}): Promise<string> {
@@ -2758,7 +2759,10 @@ async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any, konteks: Kon
   const doktorBilik = (doktorBilikRows as any[]).length ? doktorMengikutId((doktorBilikRows as any[])[0].doktor_id) : undefined;
   if (doktorPemanggil) { doktorDicadang = doktorPemanggil; sebabCadangan = t(lang, '(doktor yang memanggil pesakit ini)'); }
   else if (doktorBilik) { doktorDicadang = doktorBilik; sebabCadangan = t(lang, '(doktor bilik ini hari ini)'); }
-  else {
+  else if (bilikPesakitSah === null) {
+    // Cadangan syif hanya bila tiada konteks bilik. Klinik berbilik banyak: syif tak tahu
+    // pesakit ini di bilik doktor yang mana, jadi bilik yang tiada doktor ditetapkan
+    // jatuh ke doktor lalai klinik (elak nama doktor sambilan tercetak untuk pesakit doktor lain).
     doktorDicadang = (senaraiDoktor as any[]).find((d: any) => d.syif_mula && d.syif_akhir && dalamSyif(String(d.syif_mula).slice(0, 5), String(d.syif_akhir).slice(0, 5))) || null;
     if (doktorDicadang) sebabCadangan = t(lang, '(dicadangkan ikut waktu semasa)');
   }
