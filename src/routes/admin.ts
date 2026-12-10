@@ -17,6 +17,7 @@ import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
 import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
 import { pasangRoutePanel, muatPanelAktif, sahkanPanel } from './panel';
+import { skripUkurSaiz } from '../ukursaiz';
 import { pasangRouteSusulan, muatTarikhSusulan, simpanTarikhSusulan, bacaTarikhSusulan } from './susulan';
 import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
@@ -596,7 +597,7 @@ ${banyakBilik ? "      try { if (location.search.indexOf('ralat=') !== -1) histo
       ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>` : `<a href="/admin/kehadiran/saya">${ikon2.profil}${t(lang, 'Kehadiran')}</a>`}
     </nav>
   `;
-  return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: body + skripUkurSaiz(), refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 // Halaman ujian sementara: dengar suara perempuan Melayu percuma sebelum pilih satu.
