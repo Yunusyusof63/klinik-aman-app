@@ -4,6 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { bilikN, bilikSah, labelBilik } from '../bilik';
+import { selangPanggilan, anggaranPesakitBaharu, labelAnggaran } from '../anggaran';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
 
@@ -14,11 +15,12 @@ type Db = ReturnType<typeof sql>;
 // bilangan menunggu, dan beberapa nombor yang dipanggil sebelum ini.
 // Nama pesakit TIDAK dihantar — skrin awam hanya tunjuk nombor.
 async function ambilStatusPaparan(db: Db) {
-  const [dipanggil, menunggu, terdahulu, tetapanBilik] = await Promise.all([
+  const [dipanggil, menunggu, terdahulu, tetapanBilik, selang] = await Promise.all([
     db`SELECT no_giliran, dipanggil_pada, bilik FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC`,
     db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
     db`SELECT no_giliran FROM pesakit_giliran WHERE dipanggil_pada IS NOT NULL AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 6`,
     db`SELECT bilangan_bilik FROM tetapan_klinik WHERE id = 1`,
+    selangPanggilan(db),
   ]);
   const no = dipanggil.length ? Number((dipanggil[0] as any).no_giliran) : null;
   const masaRaw = dipanggil.length ? (dipanggil[0] as any).dipanggil_pada : null;
@@ -45,6 +47,8 @@ async function ambilStatusPaparan(db: Db) {
     no_giliran: no,
     masa,
     menunggu: Number((menunggu[0] as any).n),
+    // Anggaran minit untuk pesakit baharu yang ambil nombor sekarang (null = tiada anggaran).
+    anggaran_minit: anggaranPesakitBaharu(Number((menunggu[0] as any).n), selang),
     terdahulu: sebelum,
     bilangan_bilik: nBilik,
     bilik_senarai: bilikSenarai,
@@ -60,7 +64,8 @@ function gridBilikHtml(lang: Lang, senarai: Array<{ no: number } | null>): strin
 // Endpoint JSON ringkas untuk skrin paparan poll setiap beberapa saat
 // (tanpa reload penuh, supaya bunyi/suara tak terputus-putus).
 paparanRoute.get('/paparan/status', async (c) => {
-  return c.json(await ambilStatusPaparan(sql(c.env)));
+  const s = await ambilStatusPaparan(sql(c.env));
+  return c.json({ ...s, anggaran: labelAnggaran(getLang(c), s.anggaran_minit) });
 });
 
 // Semakan bunyi pada skrin TV: halaman hanya menghantar log bila alamat ada ?diag=1.
@@ -85,6 +90,7 @@ paparanRoute.get('/paparan', async (c) => {
   const lang = getLang(c);
   const s = await ambilStatusPaparan(sql(c.env));
   const kunciAwal = s.no_giliran === null ? '' : `${s.no_giliran}|${s.masa ?? ''}`;
+  const anggaranAwal = labelAnggaran(lang, s.anggaran_minit);
   const nBilik = s.bilangan_bilik;
   const banyakBilik = nBilik >= 2;
   const kunciBilikAwal = s.bilik_senarai.map((e) => (e ? `${e.no}|${e.masa}` : ''));
@@ -130,6 +136,7 @@ paparanRoute.get('/paparan', async (c) => {
           : `<p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p>
         <div class="queue-number pp-no" id="no-semasa">${s.no_giliran ?? '-'}</div>`}
         <p class="muted"><span id="jumlah-menunggu">${s.menunggu}</span>${t(lang, ' orang lagi dalam senarai menunggu')}</p>
+        <p class="muted" id="pp-anggaran" style="${anggaranAwal ? '' : 'display:none;'}">${t(lang, 'Anggaran menunggu untuk nombor baharu: ')}<b id="pp-anggaran-nilai">${escapeHtml(anggaranAwal)}</b></p>
         <p class="pp-tadi" id="pp-tadi" style="${s.terdahulu.length ? '' : 'display:none;'}">${escapeHtml(L.tadi)}: <span id="pp-tadi-no">${s.terdahulu.map((n) => `<b>${n}</b>`).join('')}</span></p>
       </div>
     </div>
@@ -161,6 +168,8 @@ paparanRoute.get('/paparan', async (c) => {
       var kunciBilik = ${JSON.stringify(kunciBilikAwal)};   // kunci terakhir setiap bilik (nombor|masa)
       var noSemasaEl = document.getElementById('no-semasa');
       var menungguEl = document.getElementById('jumlah-menunggu');
+      var anggaranEl = document.getElementById('pp-anggaran');
+      var anggaranNilaiEl = document.getElementById('pp-anggaran-nilai');
       var tadiEl = document.getElementById('pp-tadi');
       var tadiNoEl = document.getElementById('pp-tadi-no');
       var putusEl = document.getElementById('pp-putus');
@@ -346,6 +355,10 @@ paparanRoute.get('/paparan', async (c) => {
           gagalBerturut = 0; putusEl.style.display = 'none';
           noSemasaEl.textContent = d.no_giliran === null ? '-' : d.no_giliran;
           menungguEl.textContent = d.menunggu;
+          if (anggaranEl && anggaranNilaiEl) {
+            if (d.anggaran) { anggaranNilaiEl.textContent = d.anggaran; anggaranEl.style.display = ''; }
+            else { anggaranEl.style.display = 'none'; }
+          }
           lukisTerdahulu(d.terdahulu);
           if (BILIK_N >= 2) {
             var sb = d.bilik_senarai || [];

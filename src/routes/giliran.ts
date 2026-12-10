@@ -10,6 +10,7 @@ import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
 import { pasangAppHtml } from '../pasangapp';
 import { bilikN } from '../bilik';
+import { selangPanggilan, anggaranMinit, labelAnggaran } from '../anggaran';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
 
@@ -338,7 +339,14 @@ function labelJangkaanTiba(lang: Lang, minit: number | null | undefined): string
   return label[minit] || `≈${minit} ${lang === 'en' ? 'min' : 'minit'}`;
 }
 
-function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
+// Anggaran masa menunggu (teks siap papar) bagi tiket yang masih "menunggu"; kosong jika tiada
+// anggaran (data belum cukup / bukan menunggu). Tidak pernah gagalkan halaman tiket.
+async function anggaranTiket(db: ReturnType<typeof sql>, status: unknown, baki: number, lang: Lang): Promise<string> {
+  if (status !== 'menunggu') return '';
+  try { return labelAnggaran(lang, anggaranMinit(baki, await selangPanggilan(db))); } catch { return ''; }
+}
+
+function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number | string; noGiliran: number; nama: string; status: string; sedangDilayan: number; baki: number; gated?: boolean; jangkaanTibaMinit?: number | null; qrBayaranUrl?: string | null; namaKlinik: string; alamat?: string | null; logoUrl?: string | null; lang: Lang }): string {
   const lang = opts.lang;
   const statusLabel: Record<string, string> = { menunggu: t(lang, 'Menunggu'), dipanggil: t(lang, 'Sedang Dilayan'), selesai: t(lang, 'Selesai') };
   const selesai = opts.status === 'selesai';
@@ -379,6 +387,7 @@ function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran
           </div>
         </div>
         ${opts.status === 'menunggu' ? `<p id="jangkaan-tiba" class="muted" style="text-align:center;margin:0 0 10px;">${t(lang, 'Jangkaan sampai klinik: ')}<b>${escapeHtml(labelJangkaanTiba(lang, opts.jangkaanTibaMinit))}</b></p>` : ''}
+        <p id="anggaran-masa" class="muted" style="text-align:center;margin:0 0 10px;${opts.status === 'menunggu' && opts.anggaran ? '' : 'display:none;'}">${t(lang, 'Anggaran menunggu: ')}<b id="anggaran-nilai">${escapeHtml(opts.anggaran || '')}</b></p>
         <div id="bahagian-selesai" style="display:${selesai ? '' : 'none'};text-align:center;padding:26px 20px 30px;">
           <div style="font-size:3rem;line-height:1;">✅</div>
           <h2 style="margin:10px 0 6px;">${t(lang, 'Lawatan anda sudah selesai')}</h2>
@@ -543,6 +552,8 @@ function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran
       var bakiWrap = document.getElementById('baki-wrap');
       var noSemasaEl = document.getElementById('no-semasa');
       var bakiEl = document.getElementById('baki');
+      var anggaranEl = document.getElementById('anggaran-masa');
+      var anggaranNilaiEl = document.getElementById('anggaran-nilai');
       var btnAktif = document.getElementById('btn-aktif-bunyi');
       var btnDapatkan = document.getElementById('btn-dapatkan');
       var kontenGiliran = document.getElementById('konten-giliran');
@@ -1149,12 +1160,17 @@ function statusBunyiBody(opts: { nBilik?: number; id: number | string; noGiliran
             }
             if (data.status !== 'menunggu') {
               bakiWrap.style.display = 'none';
+              if (anggaranEl) anggaranEl.style.display = 'none';
             }
             lastStatus = data.status;
           }
           if (data.status === 'menunggu') {
             noSemasaEl.textContent = data.sedang_dilayan || '-';
             bakiEl.textContent = data.baki;
+            if (anggaranEl && anggaranNilaiEl) {
+              if (data.anggaran) { anggaranNilaiEl.textContent = data.anggaran; anggaranEl.style.display = ''; }
+              else { anggaranEl.style.display = 'none'; }
+            }
             if (!sudahAmaranAwal && typeof data.baki === 'number' && data.baki <= 3) {
               sudahAmaranAwal = true;
               bunyikanAmaranAwal();
@@ -1407,12 +1423,13 @@ giliranRoute.get('/p/:token/tiket/:id', async (c) => {
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const anggaran = await anggaranTiket(db, r.status, baki, lang);
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
   const baru = c.req.query('baru') === '1';
   const body = `
     ${r.status === 'selesai' ? '' : `<p id="ayat-tunggu" class="muted" style="text-align:center;margin:0 0 14px;">${t(lang, 'Terima kasih, ')}<b style="color:var(--ink);">${escapeHtml(r.nama)}</b>${t(lang, ' — biarkan skrin ini terbuka sehingga giliran anda tiba.')}</p>`}
-    ${statusBunyiBody({ nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ anggaran, nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
     ${pasangAppHtml(lang)}
     ${baru ? `<div class="card" style="text-align:center;">
@@ -1451,7 +1468,8 @@ giliranRoute.get('/p/:token', async (c) => {
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
     const baki = Math.max(0, r.no_giliran - sedangDilayan);
-    kad = statusBunyiBody({ nBilik: bilikN(tetapan), id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
+    const anggaran = await anggaranTiket(db, r.status, baki, lang);
+    kad = statusBunyiBody({ anggaran, nBilik: bilikN(tetapan), id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
   } else {
     const huruf = (tetapan.nama_klinik || 'K').trim().charAt(0).toUpperCase() || 'K';
     kad = `
@@ -1536,13 +1554,14 @@ giliranRoute.get('/giliran/status/:id/json', async (c) => {
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const anggaran = await anggaranTiket(db, r.status, baki, getLang(c));
   let jumlahRm: number | null = null;
   if (r.status === 'selesai') {
     const bayaranRows = await db`SELECT jumlah_rm FROM bayaran WHERE giliran_id = ${id} ORDER BY dicipta_pada DESC LIMIT 1`;
     if (bayaranRows.length > 0) jumlahRm = Number((bayaranRows[0] as any).jumlah_rm);
   }
   const bilikPesakit = r.status === 'dipanggil' && Number.isInteger(Number(r.bilik)) && Number(r.bilik) >= 1 && Number(r.bilik) <= 9 ? Number(r.bilik) : null;
-  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki, jumlah_rm: jumlahRm, bilik: bilikPesakit });
+  return c.json({ no_giliran: r.no_giliran as number, status: r.status as string, sedang_dilayan: sedangDilayan, baki, anggaran, jumlah_rm: jumlahRm, bilik: bilikPesakit });
 });
 
 giliranRoute.get('/giliran/status/:id', async (c) => {
@@ -1558,9 +1577,10 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
   const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const anggaran = await anggaranTiket(db, r.status, baki, lang);
 
   const body = `
-    ${statusBunyiBody({ nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
+    ${statusBunyiBody({ anggaran, nBilik: bilikN(tetapan), id, noGiliran: r.no_giliran, nama: r.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang })}
     ${banerDoktorTiadaHtml(tetapan, lang)}
   `;
   return c.html(page({ title: t(lang, 'Status Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));

@@ -11,6 +11,7 @@ import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPengh
 import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, kelasWaSemua, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { BILIK_MAKS, bilikN, bacaBilik, bilikSah, labelBilik } from '../bilik';
+import { bacaMinitSeorang, kosongkanSimpananAnggaran } from '../anggaran';
 import { infoDoktorStaf, bilikDoktorHariIni, pilihBilikSendiri, kiraBilikAuto, segerakDoktorHadir, bilikAutoSelepasMasuk, bilikAutoSelepasKeluar } from '../bilik_auto';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
@@ -3064,6 +3065,10 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <input type="hidden" name="bilik_auto_hadir" value="1" />
         <label style="display:flex;align-items:center;gap:8px;margin-top:6px;"><input type="checkbox" name="bilik_auto" value="1" style="width:auto;"${tetapan.bilik_auto ? ' checked' : ''} /> ${t(lang, 'Bilik automatik (ikut Tanda Masuk doktor)')}</label>
         <p class="muted" style="margin-top:4px;">${t(lang, 'Bila dihidupkan, bilangan bilik ditentukan sendiri: doktor (akaun staf yang dipautkan kepada doktor) yang tekan Tanda Masuk dapat bilik kosong terendah dan klinik menjadi lebih banyak bilik; bila Tanda Keluar, bilik itu kosong dan bilangan bilik berkurang. Doktor boleh tukar biliknya sendiri di halaman Kehadiran Saya. Bilangan di atas tidak digunakan semasa mod ini hidup.')}</p>
+        <label>${t(lang, 'Masa purata seorang pesakit (minit)')}</label>
+        <input type="hidden" name="minit_seorang_hadir" value="1" />
+        <input name="minit_seorang" type="number" inputmode="numeric" min="1" max="60" step="1" value="${bacaMinitSeorang(tetapan.minit_seorang) ?? ''}" placeholder="${t(lang, 'Automatik')}" />
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Kosongkan = automatik: sistem kira sendiri daripada kelajuan klinik sebenar (perlu beberapa pesakit beratur dahulu; sebelum cukup data, anggaran tidak dipaparkan). Isi nombor (cth. 8) untuk anggaran serta-merta: masa purata doktor untuk seorang pesakit dalam SATU bilik. Anggaran dipaparkan di tiket pesakit dan skrin TV.')}</p>
         <input type="hidden" name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Logo klinik — dipaparkan pada tiket giliran pelanggan (ganti bulatan huruf) dan resit PDF.')}</p>
         ${tetapan.logo_url ? `<img src="${escapeHtml(tetapan.logo_url)}" alt="Logo" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
@@ -3278,6 +3283,13 @@ adminRoute.post('/admin/tetapan', async (c) => {
     const nb = /^[1-9]$/.test(String(bilikRaw).trim()) ? parseInt(String(bilikRaw).trim(), 10) : 0;
     if (nb >= 1 && nb <= BILIK_MAKS) kemaskini.bilangan_bilik = nb;
   }
+  // Masa purata seorang pesakit (anggaran masa menunggu): hanya diubah bila borang menyertakan penanda.
+  // Kosong = automatik (NULL); 1–60 = nilai; selain itu dibiarkan tak berubah.
+  if (form.get('minit_seorang_hadir') === '1') {
+    const mm = String(form.get('minit_seorang') ?? '').trim();
+    if (mm === '') kemaskini.minit_seorang = null;
+    else if (/^\d{1,2}$/.test(mm) && bacaMinitSeorang(mm) !== null) kemaskini.minit_seorang = parseInt(mm, 10);
+  }
   // Suis "Bilik automatik": hanya diubah bila borang menyertakan penanda (borang lama/skrip lain tidak
   // menyentuhnya). Kotak tidak ditanda = mati.
   const autoDiminta = form.get('bilik_auto_hadir') === '1' ? form.get('bilik_auto') === '1' : null;
@@ -3291,6 +3303,7 @@ adminRoute.post('/admin/tetapan', async (c) => {
   const lajur = Object.keys(kemaskini);
   const set = lajur.map((k, i) => `${k} = $${i + 1}`).join(', ');
   await db(`UPDATE tetapan_klinik SET ${set} WHERE id = 1`, lajur.map((k) => kemaskini[k]));
+  kosongkanSimpananAnggaran();
   // Mod automatik: baru dihidupkan → beri bilik kepada doktor yang SUDAH Tanda Masuk hari ini; selain itu
   // hanya kira semula bilangan bilik (supaya doktor yang admin buang daripada bilik tidak diberi semula).
   if (autoDiminta === true) {
