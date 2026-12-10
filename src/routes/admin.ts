@@ -440,7 +440,7 @@ adminRoute.get('/admin', async (c) => {
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
         <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>${t(lang, 'Log keluar')}</a>
-        <a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>
+        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>` : ''}
         <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
         <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>
         <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
@@ -563,7 +563,7 @@ ${banyakBilik ? "      try { if (location.search.indexOf('ralat=') !== -1) histo
       <a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>
       <a href="/paparan">${ikonNav.paparan}${t(lang, 'Giliran')}</a>
       <a href="/admin/akaun">${ikon2.carta}${t(lang, 'Kewangan')}</a>
-      <a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>
+      ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>` : `<a href="/admin/kehadiran/saya">${ikon2.profil}${t(lang, 'Kehadiran')}</a>`}
     </nav>
   `;
   return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
@@ -3024,6 +3024,11 @@ adminRoute.get('/admin/mc-berjaya/:token', async (c) => {
   `;
   return c.html(page({ title: t(lang, 'Sijil Cuti Sakit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
+
+// Tetapan Klinik (nama, logo, tandatangan/cop, GPS, bot, anggaran masa dll) hanya
+// untuk akaun utama — akaun staff/doktor tidak boleh membukanya atau mengubahnya.
+adminRoute.use('/admin/tetapan', requireOwner);
+adminRoute.use('/admin/tetapan/*', requireOwner);
 
 adminRoute.get('/admin/tetapan', async (c) => {
   const tetapan = await getTetapan(c.env);
