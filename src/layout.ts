@@ -15,14 +15,14 @@ export function baseStyles(): string {
   return `
   <style>
     :root {
-      --ink:#13241F; --muted:#5C6B65; --bg:#F6F8F7; --surface:#fff; --line:#E2E8E5;
+      --ink:#13241F; --muted:#3F4D47; --bg:#F6F8F7; --surface:#fff; --line:#E2E8E5;
       --brand:#0B6B4F; --brand-dark:#063D2E; --brand-pale:#E6F3EE;
       --gold:#AD7F1C; --gold-pale:#FAF1DC;
       --teal:#0B5566; --teal-pale:#DEEEF2;
       --danger:#B3261E; --danger-pale:#FBEAE9;
     }
     * { box-sizing: border-box; }
-    body { font-family:'Plus Jakarta Sans', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background:var(--bg); margin:0; color:var(--ink); -webkit-font-smoothing:antialiased; }
+    body { font-family:'Plus Jakarta Sans', -apple-system, 'Segoe UI', Roboto, Arial, sans-serif; background:var(--bg); margin:0; color:var(--ink); font-weight:500; -webkit-font-smoothing:antialiased; }
     .ribbon { background:var(--brand-dark); color:#fff; padding:12px 16px; display:flex; align-items:center; gap:9px; }
     .ribbon-mark { flex:none; width:22px; height:22px; }
     .ribbon-nama { font-size:.95rem; font-weight:700; letter-spacing:.01em; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
@@ -33,7 +33,8 @@ export function baseStyles(): string {
     .card-gold { border-top-color:var(--gold); }
     .actions { display:flex; flex-wrap:wrap; gap:8px; margin-top:12px; }
     .actions form, .actions .btn, .actions button { margin:0; }
-    label { display:block; font-size:.88rem; font-weight:500; margin:10px 0 5px; color:var(--muted); }
+    label { display:block; font-size:.92rem; font-weight:600; margin:10px 0 5px; color:#2B3A35; }
+    input::placeholder, textarea::placeholder { color:#6B7872; opacity:1; }
     input, select, textarea { width:100%; padding:11px 12px; border:1px solid var(--line); border-radius:10px; font-size:1rem; font-family:inherit; color:var(--ink); background:#fff; }
     input:focus, select:focus, textarea:focus { outline:2px solid var(--brand); outline-offset:1px; border-color:var(--brand); }
     button, .btn { display:inline-block; background:var(--brand); color:#fff; border:none; padding:11px 20px; border-radius:10px; font-size:.95rem; font-weight:600; font-family:inherit; margin-top:12px; cursor:pointer; text-decoration:none; text-align:center; transition:background-color .15s ease; }
@@ -43,7 +44,7 @@ export function baseStyles(): string {
     .btn-secondary:hover { background:var(--brand-pale); }
     .btn-danger { background:#fff; color:var(--danger); border:1.5px solid var(--danger); }
     .btn-danger:hover { background:var(--danger-pale); }
-    .muted { color:var(--muted); font-size:.85rem; }
+    .muted { color:var(--muted); font-size:.9rem; }
     .queue-number { font-size:4rem; font-weight:800; color:var(--brand); text-align:center; margin:10px 0; letter-spacing:-.02em; line-height:1; }
     .row { display:flex; justify-content:space-between; align-items:center; padding:12px 0; border-bottom:1px solid var(--line); gap:10px; }
     .row:last-child { border-bottom:none; }
@@ -86,11 +87,11 @@ export function baseStyles(): string {
     .stat-icon-red { background:#FEE2E2; color:#DC2626; }
     .stat-icon-green { background:#DCFCE7; color:#16A34A; }
     .stat-icon-cyan { background:#CFFAFE; color:#0891B2; }
-    .stat-label { font-size:.68rem; color:var(--muted); font-weight:500; margin:0 0 1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
+    .stat-label { font-size:.72rem; color:var(--muted); font-weight:600; margin:0 0 1px; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
     .stat-value { font-size:1.05rem; font-weight:800; color:var(--ink); letter-spacing:-.01em; }
     .dark-card { background:var(--brand-dark); color:#fff; border-radius:18px; padding:20px; margin-bottom:14px; border:none; box-shadow:0 10px 26px rgba(6,61,46,.32); }
     .dark-card .queue-number { color:#fff; }
-    .dark-card .muted { color:rgba(255,255,255,.65); }
+    .dark-card .muted { color:rgba(255,255,255,.82); }
     .dark-card .btn-secondary { background:rgba(255,255,255,.08); color:#fff; border:1.5px solid rgba(255,255,255,.35); }
     .dark-card .btn-secondary:hover { background:rgba(255,255,255,.18); }
     .dark-card form > button:not(.btn-secondary), .dark-card > button:not(.btn-secondary) { background:var(--gold); color:var(--brand-dark); }
@@ -111,7 +112,7 @@ export function baseStyles(): string {
     .tiket-stat { flex:1; text-align:center; padding:0 4px; min-width:0; }
     .tiket-stat:not(:last-child) { border-right:1px dashed var(--line); }
     .tiket-stat-value { font-size:.98rem; font-weight:800; color:var(--ink); line-height:1.25; white-space:nowrap; overflow:hidden; text-overflow:ellipsis; }
-    .tiket-stat-label { font-size:.62rem; color:var(--muted); margin-top:3px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
+    .tiket-stat-label { font-size:.66rem; color:var(--muted); margin-top:3px; font-weight:600; text-transform:uppercase; letter-spacing:.03em; }
     .tiket-number-section { padding:26px 20px 24px; text-align:center; }
     .tiket-number-label { font-size:.82rem; color:var(--muted); margin:0 0 2px; font-weight:600; }
     .tiket-cta { background:var(--teal); color:#fff; }
@@ -186,7 +187,7 @@ export function baseStyles(): string {
     /* Butang tukar bahasa BM/English — kekal kecil di penjuru ribbon header,
        tak ganggu reka bentuk sedia ada. */
     .lang-toggle { margin-left:auto; flex:none; display:flex; align-items:center; gap:5px; background:rgba(255,255,255,.14); border-radius:20px; padding:4px 6px; font-size:.72rem; font-weight:700; }
-    .lang-toggle a { color:rgba(255,255,255,.6); text-decoration:none; padding:3px 7px; border-radius:14px; }
+    .lang-toggle a { color:rgba(255,255,255,.82); text-decoration:none; padding:3px 7px; border-radius:14px; }
     .lang-toggle a.aktif { background:rgba(255,255,255,.95); color:var(--brand-dark); }
     .lang-toggle span { color:rgba(255,255,255,.4); }
 
