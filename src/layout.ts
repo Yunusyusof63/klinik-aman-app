@@ -209,6 +209,14 @@ export function baseStyles(): string {
       .dash2-header { margin-left:-56px; margin-right:-56px; }
     }
 
+    /* Telefon yang dibuka sebagai "laman desktop" (Chrome abaikan arahan saiz telefon, lebar 980px):
+       skrip di <head> mengezum kandungan supaya nampak saiz telefon, dan peraturan di bawah
+       mengembalikan susun atur telefon. Hanya aktif bila skrin sebenar < 700px tetapi paparan >= 900px. */
+    html.hp-desktop .wrap { max-width:480px; padding-left:16px; padding-right:16px; }
+    html.hp-desktop .bottom-nav2 { max-width:480px; }
+    html.hp-desktop .nav-bar { margin-left:-16px; margin-right:-16px; }
+    html.hp-desktop .dash2-header { margin-left:-16px; margin-right:-16px; }
+
     /* Skrin pembuka (splash) — bila pautan klinik dibuka, papar logo klinik
        di atas latar warna tema klinik, penuh skrin, selama ~1 saat, sebelum
        beralih (fade out) ke laman sebenar. Guna animation-delay supaya tiada
@@ -324,6 +332,7 @@ ${opts.logoUrl ? `<noscript><style>.splash img{visibility:visible !important;}</
 <head>
 <meta charset="UTF-8" />
 <meta name="viewport" content="width=device-width, initial-scale=1" />
+<script>(function(){try{var iw=window.innerWidth,sw=window.screen.width;if(sw>0&&sw<700&&iw>=900&&iw/sw>1.5){document.documentElement.style.zoom=String(iw/sw);document.documentElement.className+=' hp-desktop';}}catch(e){}})();</script>
 <link rel="manifest" href="/manifest.webmanifest${opts.manifestToken && /^[0-9a-f-]{36}$/i.test(opts.manifestToken) ? '?p=' + opts.manifestToken : ''}" />
 <meta name="theme-color" content="#063D2E" />
 <link rel="icon" type="image/png" sizes="192x192" href="/ikon/192.png?v=2" />
