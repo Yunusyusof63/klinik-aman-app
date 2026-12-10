@@ -217,6 +217,16 @@ const KAMUS: Record<string, string> = {
   'Nama / kata laluan salah. Sila cuba lagi.': 'Incorrect name / password. Please try again.',
   'Tiada Akses': 'No Access',
   'Hanya admin utama boleh akses panel ini.': 'Only the main admin can access this panel.',
+  'Log Aktiviti': 'Activity Log',
+  'Belum ada aktiviti direkodkan.': 'No activity recorded yet.',
+  'Rekod siapa melakukan apa dan bila. Hanya akaun utama boleh melihatnya. Kata laluan dan maklumat pesakit tidak disimpan di sini.': 'A record of who did what and when. Only the main account can see it. Passwords and patient details are not stored here.',
+  'Tunjuk terkini: ': 'Show latest: ',
+  'Sandaran Data': 'Data Backup',
+  'Muat turun salinan semua data klinik ke telefon ini. Fail mengandungi maklumat pesakit — simpan di tempat selamat dan jangan kongsi.': 'Download a copy of all clinic data to this phone. The file contains patient information — keep it somewhere safe and do not share it.',
+  'Muat Turun Sandaran Penuh (.json)': 'Download Full Backup (.json)',
+  'Kata laluan, token log masuk dan kunci bot tidak dimasukkan.': 'Passwords, login tokens and bot keys are not included.',
+  'Jadual satu per satu (.csv)': 'Tables one by one (.csv)',
+  'Boleh dibuka dalam Google Sheets atau Excel.': 'Can be opened in Google Sheets or Excel.',
 
   // ===== Admin: dashboard utama =====
   'Tunda ': 'Postpone ',

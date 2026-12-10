@@ -15,6 +15,8 @@ import { bacaMinitSeorang, kosongkanSimpananAnggaran } from '../anggaran';
 import { infoDoktorStaf, bilikDoktorHariIni, pilihBilikSendiri, kiraBilikAuto, segerakDoktorHadir, bilikAutoSelepasMasuk, bilikAutoSelepasKeluar } from '../bilik_auto';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
+import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
+import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
 
 export const adminRoute = new Hono<{ Bindings: Env }>();
@@ -146,6 +148,7 @@ async function requireOwner(c: any, next: any) {
   const token = getCookie(c, 'admin_sesi');
   const ok = await isOwnerSession(c.env, token);
   if (!ok) {
+    c.set('disekat', true);
     const lang = getLang(c);
     return c.html(page({ title: t(lang, 'Tiada Akses'), appName: 'Klinik', body: `<p style="text-align:center;">${t(lang, 'Hanya admin utama boleh akses panel ini.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
@@ -187,6 +190,7 @@ adminRoute.post('/admin/login', async (c) => {
   }
 
   if (!token) {
+    await catatBelakang(c, nama || NAMA_ADMIN_UTAMA, TINDAKAN_LOG_GAGAL, 'IP ' + String(c.req.header('cf-connecting-ip') || '?').slice(0, 45));
     const body = `
       <h1>${t(lang, 'Log Masuk Admin')}</h1>
       <div class="card">
@@ -202,6 +206,7 @@ adminRoute.post('/admin/login', async (c) => {
     `;
     return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
   }
+  await catatBelakang(c, nama || NAMA_ADMIN_UTAMA, 'Log masuk');
   c.header('Set-Cookie', setCookie('admin_sesi', token));
   return c.redirect('/admin');
 });
@@ -213,6 +218,27 @@ adminRoute.get('/admin/logout', async (c) => {
 
 adminRoute.use('/admin', requireAuth);
 adminRoute.use('/admin/*', requireAuth);
+
+// Catat tindakan POST penting (lihat LABEL_TINDAKAN dalam log.ts) ke log aktiviti.
+// Dijalankan selepas tindakan siap; tindakan yang disekat (bukan pemilik) atau gagal tidak dicatat.
+// Penulisan log dibuat di belakang tabir (waitUntil) supaya tidak melambatkan respons.
+function catatBelakang(c: any, pelaku: string, tindakan: string, butiran = '') {
+  const kerja = catatLog(c.env, pelaku, tindakan, butiran);
+  try { c.executionCtx.waitUntil(kerja); } catch { /* tiada ExecutionContext (ujian) — kerja tetap berjalan */ }
+  return kerja;
+}
+
+async function catatTindakanAdmin(c: any, next: any) {
+  await next();
+  try {
+    if (c.req.method !== 'POST' || c.get('disekat') || c.res.status >= 400) return;
+    const lbl = labelTindakan(new URL(c.req.url).pathname);
+    if (!lbl) return;
+    const pengguna = await kenaliPengguna(c, sql(c.env));
+    await catatBelakang(c, pengguna?.nama || '?', lbl.tindakan, lbl.butiran);
+  } catch { /* log tak boleh menjejaskan tindakan sebenar */ }
+}
+adminRoute.use('/admin/*', catatTindakanAdmin);
 
 adminRoute.get('/admin', async (c) => {
   const lang = getLang(c);
@@ -444,6 +470,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
         <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>
         <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
+        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/log"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Log Aktiviti')}</a><a href="/admin/sandaran"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Sandaran Data')}</a>` : ''}
         <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
         <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>
         <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>${t(lang, 'Doktor')}</a>
@@ -3023,6 +3050,108 @@ adminRoute.get('/admin/mc-berjaya/:token', async (c) => {
     ${waTandaSnippet()}
   `;
   return c.html(page({ title: t(lang, 'Sijil Cuti Sakit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+// ---------- Log aktiviti & sandaran data (pemilik sahaja) ----------
+adminRoute.use('/admin/log', requireOwner);
+adminRoute.use('/admin/sandaran', requireOwner);
+adminRoute.use('/admin/sandaran/*', requireOwner);
+
+adminRoute.get('/admin/log', async (c) => {
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const tetapan = await getTetapan(c.env);
+  const n = [100, 300, 1000].includes(Number(c.req.query('n'))) ? Number(c.req.query('n')) : 100;
+  const baris = (await db`SELECT to_char(masa AT TIME ZONE 'Asia/Kuala_Lumpur', 'DD/MM/YYYY HH24:MI') AS masa_t, pelaku, tindakan, butiran FROM log_aktiviti ORDER BY masa DESC, id DESC LIMIT ${n}`) as any[];
+  const senarai = baris.length
+    ? baris.map((b) => `<div class="row" style="align-items:flex-start;">
+        <div><b>${escapeHtml(String(b.tindakan))}</b><br/><span class="muted">${escapeHtml(String(b.pelaku))}${b.butiran ? ' · ' + escapeHtml(String(b.butiran)) : ''}</span></div>
+        <span class="muted" style="white-space:nowrap;">${escapeHtml(String(b.masa_t))}</span>
+      </div>`).join('')
+    : `<p class="muted">${t(lang, 'Belum ada aktiviti direkodkan.')}</p>`;
+  const pilih = [100, 300, 1000].map((x) => (x === n ? `<b>${x}</b>` : `<a href="/admin/log?n=${x}">${x}</a>`)).join(' &nbsp;|&nbsp; ');
+  const body = `
+    <h1>${t(lang, 'Log Aktiviti')}</h1>
+    <div class="card">
+      <p class="muted" style="margin-top:0;">${t(lang, 'Rekod siapa melakukan apa dan bila. Hanya akaun utama boleh melihatnya. Kata laluan dan maklumat pesakit tidak disimpan di sini.')}</p>
+      <p class="muted">${t(lang, 'Tunjuk terkini: ')}${pilih}</p>
+      ${senarai}
+    </div>
+    <p class="top-link" style="text-align:center;"><a href="/admin/sandaran">${t(lang, 'Sandaran Data')}</a> &nbsp;·&nbsp; <a href="/admin">${t(lang, 'Kembali ke Admin')}</a></p>
+  `;
+  return c.html(page({ title: t(lang, 'Log Aktiviti'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+async function muatSkemaSandaran(db: any) {
+  const baris = await db`SELECT table_name, column_name FROM information_schema.columns WHERE table_schema = 'public' AND table_name IN (SELECT table_name FROM information_schema.tables WHERE table_schema = 'public' AND table_type = 'BASE TABLE') ORDER BY table_name, ordinal_position`;
+  return binaSkema(baris as any);
+}
+
+adminRoute.get('/admin/sandaran', async (c) => {
+  const lang = getLang(c);
+  const db = sql(c.env);
+  const [tetapan, skema] = await Promise.all([getTetapan(c.env), muatSkemaSandaran(db)]);
+  const jadual = [...skema.keys()].sort((a, b) => namaMesra(a).localeCompare(namaMesra(b)));
+  const pautanCsv = jadual.map((j) => `<a class="btn btn-secondary" style="margin:4px 4px 0 0;" href="/admin/sandaran/csv/${encodeURIComponent(j)}">${escapeHtml(namaMesra(j))}</a>`).join('');
+  const body = `
+    <h1>${t(lang, 'Sandaran Data')}</h1>
+    <div class="card">
+      <p style="margin-top:0;">${t(lang, 'Muat turun salinan semua data klinik ke telefon ini. Fail mengandungi maklumat pesakit — simpan di tempat selamat dan jangan kongsi.')}</p>
+      <a class="btn" href="/admin/sandaran/penuh" style="display:block;">${t(lang, 'Muat Turun Sandaran Penuh (.json)')}</a>
+      <p class="muted">${t(lang, 'Kata laluan, token log masuk dan kunci bot tidak dimasukkan.')}</p>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0;">${t(lang, 'Jadual satu per satu (.csv)')}</h2>
+      <p class="muted" style="margin-top:0;">${t(lang, 'Boleh dibuka dalam Google Sheets atau Excel.')}</p>
+      ${pautanCsv}
+    </div>
+    <p class="top-link" style="text-align:center;"><a href="/admin/log">${t(lang, 'Log Aktiviti')}</a> &nbsp;·&nbsp; <a href="/admin">${t(lang, 'Kembali ke Admin')}</a></p>
+  `;
+  return c.html(page({ title: t(lang, 'Sandaran Data'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+adminRoute.get('/admin/sandaran/penuh', async (c) => {
+  const db = sql(c.env);
+  const skema = await muatSkemaSandaran(db);
+  const nama = [...skema.keys()];
+  // Satu transaksi baca-sahaja = gambar data yang konsisten pada satu masa.
+  const hasil = nama.length ? ((await db.transaction(nama.map((j) => db(pertanyaanJadual(j, skema.get(j)!))))) as any[][]) : [];
+  const jadual: Record<string, unknown[]> = {};
+  const dipotong: string[] = [];
+  nama.forEach((j, i) => {
+    let b = hasil[i] || [];
+    if (b.length > HAD_BARIS_JADUAL) { b = b.slice(0, HAD_BARIS_JADUAL); dipotong.push(j); }
+    jadual[j] = b;
+  });
+  const isi = JSON.stringify({
+    aplikasi: 'Klinik Aman', jenis: 'sandaran-data', versi: 1, dihasilkan: new Date().toISOString(),
+    nota: 'Mengandungi maklumat pesakit. Kata laluan, token sesi dan kunci bot tidak dimasukkan.',
+    dipotong, jadual,
+  });
+  const pengguna = await kenaliPengguna(c, db);
+  await catatBelakang(c, pengguna?.nama || '?', 'Sandaran data dimuat turun (JSON)');
+  return new Response(isi, { headers: {
+    'Content-Type': 'application/json; charset=utf-8',
+    'Content-Disposition': `attachment; filename="sandaran-klinik-aman-${tarikhFail()}.json"`,
+    'Cache-Control': 'no-store',
+  } });
+});
+
+adminRoute.get('/admin/sandaran/csv/:jadual', async (c) => {
+  const db = sql(c.env);
+  const j = c.req.param('jadual');
+  const skema = await muatSkemaSandaran(db);
+  const lajur = skema.get(j);
+  if (!lajur) return c.text('Jadual tidak dijumpai', 404);
+  const baris = (await db(pertanyaanJadual(j, lajur))) as any[];
+  const isi = binaCsv(lajur, baris.slice(0, HAD_BARIS_JADUAL));
+  const pengguna = await kenaliPengguna(c, db);
+  await catatBelakang(c, pengguna?.nama || '?', 'Sandaran data dimuat turun (CSV)', j);
+  return new Response(isi, { headers: {
+    'Content-Type': 'text/csv; charset=utf-8',
+    'Content-Disposition': `attachment; filename="${j}-${tarikhFail()}.csv"`,
+    'Cache-Control': 'no-store',
+  } });
 });
 
 // Tetapan Klinik (nama, logo, tandatangan/cop, GPS, bot, anggaran masa dll) hanya
