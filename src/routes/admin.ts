@@ -11,6 +11,7 @@ import { nomborWaSah, formatNoPapar, muatNoWaKlinik, semakNoWaKlinik, pilihPengh
 import { muatWaDihantar, muatWaMasa, sudahDihantarUntukLawatan, kelasWa, kelasWaSemua, atrWa, waTandaSnippet, KUNCI_WA_SAH } from '../watanda';
 import { hantarPanggilan, telegramApi } from '../notif';
 import { BILIK_MAKS, bilikN, bacaBilik, bilikSah, labelBilik } from '../bilik';
+import { infoDoktorStaf, bilikDoktorHariIni, pilihBilikSendiri, kiraBilikAuto, segerakDoktorHadir, bilikAutoSelepasMasuk, bilikAutoSelepasKeluar } from '../bilik_auto';
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
@@ -224,7 +225,7 @@ adminRoute.get('/admin', async (c) => {
     db.transaction(
       [
         db`SELECT id, no_giliran, nama, no_telefon, no_kp, jangkaan_tiba_minit, ditunda_pada FROM pesakit_giliran WHERE status = 'menunggu' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY COALESCE(ditunda_pada, dicipta_pada) ASC`,
-        db`SELECT id, no_giliran, nama, no_telefon, bilik FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC`,
+        db`SELECT id, no_giliran, nama, no_telefon, bilik, dipanggil_pada FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC`,
         db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
         db`SELECT COUNT(*)::int AS n FROM pesakit_giliran WHERE status = 'selesai' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
         db`
@@ -248,6 +249,26 @@ adminRoute.get('/admin', async (c) => {
   const doktorBilikHariIni = new Map<number, number>();
   for (const r of ((hasilDash as any[][])[8] || []) as any[]) doktorBilikHariIni.set(Number(r.bilik), Number(r.doktor_id));
   const doktorAktif = ((hasilDash as any[][])[9] || []) as any[];
+  // Mod bilik automatik: selaraskan bilangan bilik (contoh: hari klinik baharu, atau pesakit terakhir di
+  // bilik tinggi sudah Selesai). Dikira daripada data yang SUDAH diambil di atas — tiada perjalanan DB
+  // tambahan dalam keadaan biasa; hanya bila nilai perlu berubah, satu kemas kini dihantar, dan paparan
+  // ini terus memakai nilai yang betul. (Papan pemuka muat semula sendiri setiap 20 saat.)
+  if (tetapan.bilik_auto === true) {
+    let tertinggi = 1;
+    for (const b of doktorBilikHariIni.keys()) tertinggi = Math.max(tertinggi, b);
+    // Sama seperti kiraBilikAuto: hanya pesakit yang dipanggil dalam 2 jam lepas menahan bilik.
+    const dua_jam = 2 * 3600 * 1000;
+    for (const d of dipanggil as any[]) {
+      const b = bilikSah(d.bilik);
+      const masa = d.dipanggil_pada ? new Date(d.dipanggil_pada).getTime() : NaN;
+      if (b && Number.isFinite(masa) && Date.now() - masa < dua_jam) tertinggi = Math.max(tertinggi, b);
+    }
+    tertinggi = Math.min(tertinggi, BILIK_MAKS);
+    if (tertinggi !== bilikN(tetapan)) {
+      tetapan.bilangan_bilik = tertinggi;
+      try { await kiraBilikAuto(db); } catch { /* terbaik-usaha */ }
+    }
+  }
   // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
   // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
   // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
@@ -313,7 +334,7 @@ adminRoute.get('/admin', async (c) => {
   const kadDoktorBilik = banyakBilik && doktorAktif.length
     ? `<div class="card" style="border-left:4px solid var(--teal);">
       <b>${t(lang, 'Doktor Bilik Hari Ini')}</b>
-      <p class="muted" style="margin:2px 0 10px;font-size:.82rem;">${t(lang, 'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya. Bilik tanpa pilihan guna doktor lalai klinik.')}</p>
+      <p class="muted" style="margin:2px 0 10px;font-size:.82rem;">${t(lang, 'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya. Bilik tanpa pilihan guna doktor lalai klinik.')}${tetapan.bilik_auto ? ` ${t(lang, 'Bilik automatik hidup: bilik diberi apabila doktor Tanda Masuk dan dikosongkan apabila Tanda Keluar.')}` : ''}</p>
       ${Array.from({ length: nBilik }, (_, i) => {
         const b = i + 1;
         const dipilih = doktorBilikHariIni.get(b);
@@ -733,6 +754,8 @@ adminRoute.post('/admin/doktor-bilik', async (c) => {
       SELECT ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date, ${bilik}, d.id FROM doktor d WHERE d.id = ${parseInt(mentah, 10)} AND d.aktif = true
       ON CONFLICT (tarikh, bilik) DO UPDATE SET doktor_id = EXCLUDED.doktor_id, dikemaskini_pada = now()`;
   }
+  // Mod bilik automatik: bilangan bilik mengikut doktor hari ini (tiada kesan jika mod mati).
+  try { await kiraBilikAuto(db); } catch { /* terbaik-usaha */ }
   return c.redirect('/admin');
 });
 
@@ -2117,11 +2140,14 @@ adminRoute.post('/admin/kehadiran/masuk', async (c) => {
   if (jarak > tetapan.radius_meter) {
     return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
   }
-  await db`
+  const baruMasuk = await db`
     INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk, masuk_lat, masuk_lng)
     VALUES (${staffId}, ${namaStaff}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now(), ${lat}, ${lng})
     ON CONFLICT (nama_staff, tarikh) DO NOTHING
+    RETURNING id
   `;
+  // Mod bilik automatik: doktor yang ditandakan masuk dapat bilik (tiada kesan bagi staf biasa).
+  if (baruMasuk.length && staffId !== null && Number.isInteger(staffId)) await bilikAutoSelepasMasuk(db, staffId);
   return c.redirect(`/admin/kehadiran${balikTarikh}`);
 });
 
@@ -2145,10 +2171,16 @@ adminRoute.post('/admin/kehadiran/keluar', async (c) => {
   if (jarak > tetapan.radius_meter) {
     return c.redirect(`/admin/kehadiran${balikTarikh}${balikTarikh ? '&' : '?'}ralat=jauh`);
   }
-  await db`
+  const baruKeluar = await db`
     UPDATE kehadiran SET masa_keluar = now(), keluar_lat = ${lat}, keluar_lng = ${lng}
     WHERE nama_staff = ${namaStaff} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_keluar IS NULL
+    RETURNING staff_id
   `;
+  // Mod bilik automatik: doktor yang ditandakan keluar → bilik dikosongkan.
+  if (baruKeluar.length) {
+    const sid = (baruKeluar[0] as any).staff_id;
+    if (sid !== null && sid !== undefined && Number.isInteger(Number(sid))) await bilikAutoSelepasKeluar(db, Number(sid));
+  }
   return c.redirect(`/admin/kehadiran${balikTarikh}`);
 });
 
@@ -2166,6 +2198,13 @@ async function kenaliPengguna(c: any, db: any): Promise<PenggunaSemasa | null> {
   if (!r.length) return null;
   const staffId = (r[0] as any).staff_id === null || (r[0] as any).staff_id === undefined ? null : Number((r[0] as any).staff_id);
   return { staffId, nama: staffId === null ? NAMA_ADMIN_UTAMA : String((r[0] as any).nama || '') };
+}
+
+// Bilik tertinggi yang doktor boleh pilih sendiri. Mod automatik: satu lebih tinggi daripada bilangan
+// semasa (sekurang-kurangnya 2) supaya doktor kedua boleh buka bilik baharu; mod tangan: bilangan semasa.
+function maksPilihanBilik(tetapan: any, auto: boolean): number {
+  const n = bilikN(tetapan);
+  return auto ? Math.min(BILIK_MAKS, Math.max(n + 1, 2)) : n;
 }
 
 const fmtMasaHadir = (tm: any): string => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
@@ -2292,14 +2331,49 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
   const ok = c.req.query('ok');
   const ralat = c.req.query('ralat') || '';
   const m = /^\d{1,7}$/.test(c.req.query('m') || '') ? c.req.query('m') : '';
+  const bq = /^[1-9]$/.test(c.req.query('b') || '') ? parseInt(c.req.query('b') as string, 10) : 0;
   const mesejRalat: Record<string, string> = {
     tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
     jauh: m
       ? `${t(lang, 'Anda kira-kira ')}${m}${t(lang, ' m dari klinik (had ')}${tetapan.radius_meter}${t(lang, ' m). Sila berada berhampiran klinik untuk tanda kehadiran.')}`
       : t(lang, 'Lokasi anda terlalu jauh dari klinik. Sila berada berhampiran klinik untuk tanda kehadiran.'),
     lokasi_belum_ditetapkan: t(lang, 'Lokasi klinik belum ditetapkan oleh admin. Tidak boleh tanda kehadiran sehingga lokasi ditetapkan.'),
+    bilik_diambil: bq ? `${labelBilik(lang, bq)} ${t(lang, 'sudah digunakan doktor lain. Pilih bilik lain.')}` : t(lang, 'Bilik itu sudah digunakan doktor lain. Pilih bilik lain.'),
+    bilik_tidak_sah: t(lang, 'Bilik tidak sah. Sila pilih semula.'),
   };
-  const notis = ok === 'masuk' ? `✅ ${t(lang, 'Masuk direkodkan.')}` : ok === 'keluar' ? `✅ ${t(lang, 'Keluar direkodkan.')}` : ok === 'lokasi' ? `✅ ${t(lang, 'Lokasi klinik disimpan. Staf boleh tanda kehadiran sekarang.')}` : '';
+  const notis = ok === 'masuk'
+    ? `✅ ${t(lang, 'Masuk direkodkan.')}${bq ? ` ${t(lang, 'Anda di')} ${labelBilik(lang, bq)}.` : ''}`
+    : ok === 'keluar' ? `✅ ${t(lang, 'Keluar direkodkan.')}`
+    : ok === 'bilik' && bq ? `✅ ${t(lang, 'Bilik disimpan:')} ${labelBilik(lang, bq)}.`
+    : ok === 'lokasi' ? `✅ ${t(lang, 'Lokasi klinik disimpan. Staf boleh tanda kehadiran sekarang.')}` : '';
+
+  // Kad "Bilik Saya Hari Ini": hanya untuk doktor (akaun dipautkan) yang sedang bertugas (sudah masuk, belum keluar).
+  let kadBilikDoktor = '';
+  if (pengguna.staffId !== null && tindakan === 'keluar') {
+    const infoDok = await infoDoktorStaf(db, pengguna.staffId);
+    const maksBilik = maksPilihanBilik(tetapan, infoDok.auto);
+    if (infoDok.doktorId && (infoDok.auto || maksBilik >= 2)) {
+      const diambil = await db`SELECT b.bilik, b.doktor_id, d.nama FROM bilik_doktor b JOIN doktor d ON d.id = b.doktor_id WHERE b.tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`;
+      const biliknya = (diambil as any[]).find((r: any) => Number(r.doktor_id) === infoDok.doktorId);
+      const bilikSaya = biliknya ? Number(biliknya.bilik) : null;
+      const pilihan = Array.from({ length: maksBilik }, (_, i) => {
+        const b = i + 1;
+        const pemilik = (diambil as any[]).find((r: any) => Number(r.bilik) === b);
+        if (pemilik && Number(pemilik.doktor_id) !== infoDok.doktorId) return `<option value="${b}" disabled>${labelBilik(lang, b)} — ${escapeHtml(String(pemilik.nama))}</option>`;
+        return `<option value="${b}"${bilikSaya === b ? ' selected' : ''}>${labelBilik(lang, b)}${bilikSaya === b ? ` (${t(lang, 'bilik anda')})` : ''}</option>`;
+      }).join('');
+      kadBilikDoktor = `
+    <div class="card" id="bilik-saya" style="text-align:center;border-left:4px solid var(--teal);">
+      <h2 style="margin-top:0;">${t(lang, 'Bilik Saya Hari Ini')}</h2>
+      <p style="font-size:1.4rem;font-weight:800;margin:4px 0 10px;">${bilikSaya ? labelBilik(lang, bilikSaya) : `<span class="muted" style="font-size:1rem;font-weight:600;">${t(lang, 'Belum ada bilik')}</span>`}</p>
+      <form method="post" action="/admin/kehadiran/bilik-saya" style="display:flex;gap:8px;align-items:center;justify-content:center;flex-wrap:wrap;">
+        <select name="bilik" style="margin:0;min-width:150px;">${pilihan}</select>
+        <button type="submit" style="margin:0;">${t(lang, 'Tukar Bilik')}</button>
+      </form>
+      <p class="muted" style="font-size:.8rem;margin:10px 0 0;">${infoDok.auto ? t(lang, 'Bilik diberi automatik bila anda Tanda Masuk dan dikosongkan bila Tanda Keluar. Anda boleh tukar ke bilik lain yang kosong.') : t(lang, 'Pilih bilik anda hari ini. Bilik yang sudah diambil doktor lain tidak boleh dipilih.')}</p>
+    </div>`;
+    }
+  }
 
   const status = tindakan === 'masuk'
     ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
@@ -2385,6 +2459,7 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
       <p style="margin:0 0 12px;">${status}</p>
       ${butangUtama}
     </div>
+    ${kadBilikDoktor}
     <p class="muted" style="text-align:center;font-size:.85rem;">${t(lang, 'Tip: tambah halaman ini ke skrin utama telefon (menu pelayar → Tambah ke skrin utama) supaya satu ketukan terus ke sini.')}</p>
     <p class="top-link" style="text-align:center;"><a href="/admin/kehadiran">${t(lang, 'Tanda kehadiran rakan sekerja / lihat senarai')}</a></p>
     ${pengguna.staffId === null && lokasiDitetapkan ? `<p class="top-link" style="text-align:center;font-size:.85rem;"><a href="/admin/kehadiran/lokasi">${t(lang, 'Tetapkan semula lokasi klinik')}</a></p>` : ''}
@@ -2414,7 +2489,10 @@ adminRoute.post('/admin/kehadiran/saya', async (c) => {
       INSERT INTO kehadiran (staff_id, nama_staff, tarikh, masa_masuk, masuk_lat, masuk_lng)
       VALUES (${pengguna.staffId}, ${pengguna.nama}, (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date, now(), ${lat}, ${lng})
       ON CONFLICT (nama_staff, tarikh) DO NOTHING RETURNING id`;
-    return balik(baru.length ? '?ok=masuk' : '');
+    if (!baru.length) return balik('');
+    // Mod bilik automatik: doktor dapat bilik kosong terendah; skrin seterusnya memaklumkan biliknya.
+    const bilikBaru = await bilikAutoSelepasMasuk(db, pengguna.staffId);
+    return balik(`?ok=masuk${bilikBaru ? `&b=${bilikBaru}` : ''}`);
   }
   // Keluar: hanya jika sudah masuk, belum keluar, dan bukan ketukan berganda (< 1 minit selepas masuk).
   const kemas = await db`
@@ -2422,7 +2500,30 @@ adminRoute.post('/admin/kehadiran/saya', async (c) => {
     WHERE nama_staff = ${pengguna.nama} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date
       AND masa_keluar IS NULL AND masa_masuk < now() - interval '1 minute'
     RETURNING id`;
+  // Mod bilik automatik: bilik doktor dikosongkan dan bilangan bilik klinik dikira semula.
+  if (kemas.length) await bilikAutoSelepasKeluar(db, pengguna.staffId);
   return balik(kemas.length ? '?ok=keluar' : '');
+});
+
+// Doktor (akaun staf yang dipautkan kepada doktor) pilih/tukar biliknya sendiri selepas Tanda Masuk.
+// Bilik yang sudah diambil doktor lain ditolak (bilik lama kekal). Mod automatik: boleh pilih satu
+// bilik lebih tinggi daripada bilangan semasa (bilangan bilik klinik naik mengikutnya).
+adminRoute.post('/admin/kehadiran/bilik-saya', async (c) => {
+  const db = sql(c.env);
+  const pengguna = await kenaliPengguna(c, db);
+  if (!pengguna) return c.redirect('/admin/login');
+  const balik = (q: string) => c.redirect(`/admin/kehadiran/saya${q}`, 303);
+  const info = await infoDoktorStaf(db, pengguna.staffId);
+  if (!info.doktorId) return balik('');
+  const hadir = await db`SELECT 1 FROM kehadiran WHERE nama_staff = ${pengguna.nama} AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date AND masa_masuk IS NOT NULL AND masa_keluar IS NULL`;
+  if (!hadir.length) return balik('');
+  const tetapan = await getTetapan(c.env);
+  const form = await c.req.formData();
+  const b = bacaBilik(form.get('bilik'), maksPilihanBilik(tetapan, info.auto));
+  if (b === null) return balik('?ralat=bilik_tidak_sah');
+  const berjaya = await pilihBilikSendiri(db, info.doktorId, b);
+  if (info.auto) { try { await kiraBilikAuto(db); } catch { /* terbaik-usaha */ } }
+  return balik(berjaya ? `?ok=bilik&b=${b}` : `?ralat=bilik_diambil&b=${b}`);
 });
 
 adminRoute.get('/admin/rekod', async (c) => {
@@ -2728,10 +2829,14 @@ async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any, konteks: Kon
   const doktorPanggilId = Number(konteks.doktorPanggil);
   const bilikPesakit = bilikN(tetapan) >= 2 ? bilikSah(konteks.bilik) : null;
   const bilikPesakitSah = bilikPesakit !== null && bilikPesakit <= bilikN(tetapan) ? bilikPesakit : null;
-  const [senaraiDoktor, doktorBilikRows] = await Promise.all([
+  const [senaraiDoktor, doktorBilikRows, doktorBertugasRows] = await Promise.all([
     db`SELECT id, nama, syif_mula, syif_akhir FROM doktor WHERE aktif = true ORDER BY nama ASC`,
     bilikPesakitSah !== null
       ? db`SELECT doktor_id FROM bilik_doktor WHERE tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date AND bilik = ${bilikPesakitSah}`
+      : Promise.resolve([] as any[]),
+    // Bilik automatik, pesakit tiada konteks bilik (klinik 1 bilik): doktor yang sedang bertugas hari ini.
+    tetapan.bilik_auto === true && bilikPesakitSah === null
+      ? db`SELECT doktor_id FROM bilik_doktor WHERE tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`
       : Promise.resolve([] as any[]),
   ]);
   const doktorMengikutId = (id: unknown) => (senaraiDoktor as any[]).find((d: any) => Number(d.id) === Number(id));
@@ -2759,6 +2864,11 @@ async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any, konteks: Kon
   const doktorBilik = (doktorBilikRows as any[]).length ? doktorMengikutId((doktorBilikRows as any[])[0].doktor_id) : undefined;
   if (doktorPemanggil) { doktorDicadang = doktorPemanggil; sebabCadangan = t(lang, '(doktor yang memanggil pesakit ini)'); }
   else if (doktorBilik) { doktorDicadang = doktorBilik; sebabCadangan = t(lang, '(doktor bilik ini hari ini)'); }
+  else if (bilikPesakitSah === null && (doktorBertugasRows as any[]).length === 1 && doktorMengikutId((doktorBertugasRows as any[])[0].doktor_id)) {
+    // Bilik automatik & hanya seorang doktor Tanda Masuk hari ini → dialah yang merawat (lebih tepat daripada syif).
+    doktorDicadang = doktorMengikutId((doktorBertugasRows as any[])[0].doktor_id);
+    sebabCadangan = t(lang, '(doktor yang sedang bertugas hari ini)');
+  }
   else if (bilikPesakitSah === null) {
     // Cadangan syif hanya bila tiada konteks bilik. Klinik berbilik banyak: syif tak tahu
     // pesakit ini di bilik doktor yang mana, jadi bilik yang tiada doktor ditetapkan
@@ -2949,8 +3059,11 @@ adminRoute.get('/admin/tetapan', async (c) => {
         <label>${t(lang, 'No. Pendaftaran Klinik')}</label>
         <input name="no_pendaftaran_klinik" value="${escapeHtml(tetapan.no_pendaftaran_klinik)}" />
         <label>${t(lang, 'Bilangan Bilik Rawatan')}</label>
-        <select name="bilangan_bilik">${Array.from({ length: BILIK_MAKS }, (_, i) => `<option value="${i + 1}"${bilikN(tetapan) === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select>
+        <select name="bilangan_bilik"${tetapan.bilik_auto ? ' disabled' : ''}>${Array.from({ length: BILIK_MAKS }, (_, i) => `<option value="${i + 1}"${bilikN(tetapan) === i + 1 ? ' selected' : ''}>${i + 1}</option>`).join('')}</select>
         <p class="muted" style="margin-top:4px;">${t(lang, 'Pilih 1 jika klinik hanya ada satu bilik — semuanya berjalan seperti biasa. Jika 2 atau lebih, butang Panggil akan minta pilih bilik, dan skrin TV, tiket pesakit, notifikasi serta suara akan menyebut "Bilik" yang dipilih.')}</p>
+        <input type="hidden" name="bilik_auto_hadir" value="1" />
+        <label style="display:flex;align-items:center;gap:8px;margin-top:6px;"><input type="checkbox" name="bilik_auto" value="1" style="width:auto;"${tetapan.bilik_auto ? ' checked' : ''} /> ${t(lang, 'Bilik automatik (ikut Tanda Masuk doktor)')}</label>
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Bila dihidupkan, bilangan bilik ditentukan sendiri: doktor (akaun staf yang dipautkan kepada doktor) yang tekan Tanda Masuk dapat bilik kosong terendah dan klinik menjadi lebih banyak bilik; bila Tanda Keluar, bilik itu kosong dan bilangan bilik berkurang. Doktor boleh tukar biliknya sendiri di halaman Kehadiran Saya. Bilangan di atas tidak digunakan semasa mod ini hidup.')}</p>
         <input type="hidden" name="logo_url" value="${escapeHtml(tetapan.logo_url)}" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Logo klinik — dipaparkan pada tiket giliran pelanggan (ganti bulatan huruf) dan resit PDF.')}</p>
         ${tetapan.logo_url ? `<img src="${escapeHtml(tetapan.logo_url)}" alt="Logo" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;" />` : ''}
@@ -3165,9 +3278,23 @@ adminRoute.post('/admin/tetapan', async (c) => {
     const nb = /^[1-9]$/.test(String(bilikRaw).trim()) ? parseInt(String(bilikRaw).trim(), 10) : 0;
     if (nb >= 1 && nb <= BILIK_MAKS) kemaskini.bilangan_bilik = nb;
   }
+  // Suis "Bilik automatik": hanya diubah bila borang menyertakan penanda (borang lama/skrip lain tidak
+  // menyentuhnya). Kotak tidak ditanda = mati.
+  const autoDiminta = form.get('bilik_auto_hadir') === '1' ? form.get('bilik_auto') === '1' : null;
+  if (autoDiminta !== null) kemaskini.bilik_auto = autoDiminta;
+  // Perlu tahu sama ada suis baru dihidupkan sekarang (mati → hidup) sebelum simpan.
+  let baruDihidupkan = false;
+  if (autoDiminta === true) {
+    try { baruDihidupkan = ((await db`SELECT bilik_auto FROM tetapan_klinik WHERE id = 1`)[0] as any)?.bilik_auto !== true; } catch { /* terbaik-usaha */ }
+  }
 
   const lajur = Object.keys(kemaskini);
   const set = lajur.map((k, i) => `${k} = $${i + 1}`).join(', ');
   await db(`UPDATE tetapan_klinik SET ${set} WHERE id = 1`, lajur.map((k) => kemaskini[k]));
+  // Mod automatik: baru dihidupkan → beri bilik kepada doktor yang SUDAH Tanda Masuk hari ini; selain itu
+  // hanya kira semula bilangan bilik (supaya doktor yang admin buang daripada bilik tidak diberi semula).
+  if (autoDiminta === true) {
+    try { if (baruDihidupkan) await segerakDoktorHadir(db); else await kiraBilikAuto(db); } catch { /* terbaik-usaha */ }
+  }
   return c.redirect('/admin/tetapan');
 });

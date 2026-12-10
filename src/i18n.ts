@@ -273,6 +273,22 @@ const KAMUS: Record<string, string> = {
 
   // ===== Admin: doktor =====
   'Tambah Doktor': 'Add Doctor',
+  // Bilik automatik (ikut Tanda Masuk/Keluar doktor)
+  'Bilik automatik hidup: bilik diberi apabila doktor Tanda Masuk dan dikosongkan apabila Tanda Keluar.': 'Automatic rooms are on: a room is assigned when a doctor clocks in and freed when they clock out.',
+  '(doktor yang sedang bertugas hari ini)': '(doctor on duty today)',
+  'sudah digunakan doktor lain. Pilih bilik lain.': 'is already taken by another doctor. Choose another room.',
+  'Bilik itu sudah digunakan doktor lain. Pilih bilik lain.': 'That room is already taken by another doctor. Choose another room.',
+  'Bilik tidak sah. Sila pilih semula.': 'Invalid room. Please choose again.',
+  'Anda di': 'You are in',
+  'Bilik disimpan:': 'Room saved:',
+  'bilik anda': 'your room',
+  'Bilik Saya Hari Ini': 'My Room Today',
+  'Belum ada bilik': 'No room yet',
+  'Tukar Bilik': 'Change Room',
+  'Bilik diberi automatik bila anda Tanda Masuk dan dikosongkan bila Tanda Keluar. Anda boleh tukar ke bilik lain yang kosong.': 'Your room is assigned automatically when you clock in and freed when you clock out. You can switch to another free room.',
+  'Pilih bilik anda hari ini. Bilik yang sudah diambil doktor lain tidak boleh dipilih.': 'Choose your room for today. Rooms already taken by another doctor cannot be chosen.',
+  'Bilik automatik (ikut Tanda Masuk doktor)': 'Automatic rooms (follow doctor clock-in)',
+  'Bila dihidupkan, bilangan bilik ditentukan sendiri: doktor (akaun staf yang dipautkan kepada doktor) yang tekan Tanda Masuk dapat bilik kosong terendah dan klinik menjadi lebih banyak bilik; bila Tanda Keluar, bilik itu kosong dan bilangan bilik berkurang. Doktor boleh tukar biliknya sendiri di halaman Kehadiran Saya. Bilangan di atas tidak digunakan semasa mod ini hidup.': 'When on, the number of rooms sets itself: a doctor (a staff account linked to a doctor) who clocks in gets the lowest free room and the clinic gains a room; on clock-out that room is freed and the room count drops. Doctors can change their own room on the My Attendance page. The number above is not used while this mode is on.',
   'Doktor Bilik Hari Ini': 'Doctor per Room Today',
   'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya. Bilik tanpa pilihan guna doktor lalai klinik.': "Choose a doctor for each room. The payment and medical-leave forms will pre-select this doctor for that room's patients, unless the doctor called the patient with their own account. Rooms with no choice use the clinic's default doctor.",
   '— Tiada (guna doktor lalai klinik)': '— None (use clinic default doctor)',

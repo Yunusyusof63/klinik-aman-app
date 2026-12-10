@@ -30,10 +30,12 @@ export type TetapanKlinik = {
   cop_klinik_url: string | null;
   // Bilangan bilik rawatan (1 = tiada pilihan bilik; 2–9 = pilih bilik semasa Panggil).
   bilangan_bilik: number;
+  // Bilik automatik: bilangan bilik mengikut doktor yang Tanda Masuk hari ini (lihat src/bilik_auto.ts).
+  bilik_auto?: boolean;
 };
 
 export async function getTetapan(env: Env): Promise<TetapanKlinik> {
   const db = sql(env);
-  const rows = await db`SELECT nama_klinik, alamat, no_telefon, logo_url, logo_pdf_url, nama_doktor, no_pendaftaran_klinik, lokasi_lat, lokasi_lng, radius_meter, qr_bayaran_url, doktor_hadir, doktor_tiada_sejak, doktor_dijangka_tiba, tandatangan_doktor_url, cop_klinik_url, bilangan_bilik FROM tetapan_klinik WHERE id = 1`;
+  const rows = await db`SELECT nama_klinik, alamat, no_telefon, logo_url, logo_pdf_url, nama_doktor, no_pendaftaran_klinik, lokasi_lat, lokasi_lng, radius_meter, qr_bayaran_url, doktor_hadir, doktor_tiada_sejak, doktor_dijangka_tiba, tandatangan_doktor_url, cop_klinik_url, bilangan_bilik, bilik_auto FROM tetapan_klinik WHERE id = 1`;
   return rows[0] as TetapanKlinik;
 }
