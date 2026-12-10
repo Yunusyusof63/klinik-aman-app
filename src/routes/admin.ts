@@ -17,6 +17,7 @@ import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
 import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
 import { pasangRoutePanel, muatPanelAktif, sahkanPanel } from './panel';
+import { pasangRouteSusulan, muatTarikhSusulan, simpanTarikhSusulan, bacaTarikhSusulan } from './susulan';
 import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
 
@@ -479,6 +480,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>${t(lang, 'Bekalan Ubat (Resit Pembekal)')}</a>
         <a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>${t(lang, 'Pembekal')}</a>
         <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Rekod Perubatan')}</a>
+        <a href="/admin/susulan"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Susulan Pesakit')}</a>
       </div>
     </details>
 
@@ -2615,6 +2617,7 @@ adminRoute.get('/admin/rekod/:id', async (c) => {
   const g = giliranRows[0] as any;
   const rekodRows = await db`SELECT diagnosis, rawatan, catatan FROM rekod_perubatan WHERE giliran_id = ${id}`;
   const rekod = (rekodRows[0] as any) || { diagnosis: '', rawatan: '', catatan: '' };
+  const tarikhSusulan = await muatTarikhSusulan(db, id);
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
@@ -2630,6 +2633,10 @@ adminRoute.get('/admin/rekod/:id', async (c) => {
         <textarea name="rawatan" rows="2">${escapeHtml(rekod.rawatan || '')}</textarea>
         <label>${t(lang, 'Catatan (pilihan)')}</label>
         <textarea name="catatan" rows="2">${escapeHtml(rekod.catatan || '')}</textarea>
+        <label>${t(lang, 'Tarikh susulan (pilihan)')}</label>
+        <input type="hidden" name="susulan_hadir" value="1" />
+        <input type="date" name="tarikh_susulan" value="${escapeHtml(tarikhSusulan || '')}" />
+        <p class="muted" style="margin:4px 0 0;">${t(lang, 'Pesakit akan muncul dalam senarai Susulan Pesakit supaya staf boleh hantar peringatan WhatsApp.')}</p>
         <button type="submit">${t(lang, 'Simpan Rekod')}</button>
       </form>
     </div>
@@ -2649,6 +2656,11 @@ adminRoute.post('/admin/rekod/:id', async (c) => {
     VALUES (${id}, ${diagnosis}, ${rawatan}, ${catatan})
     ON CONFLICT (giliran_id) DO UPDATE SET diagnosis = EXCLUDED.diagnosis, rawatan = EXCLUDED.rawatan, catatan = EXCLUDED.catatan, dikemaskini_pada = now()
   `;
+  // Tarikh susulan hanya diubah jika borang membawa medan itu; tarikh tidak sah = tidak diubah.
+  if (form.get('susulan_hadir') === '1') {
+    const tarikh = bacaTarikhSusulan(form.get('tarikh_susulan'), hariIniMy());
+    if (tarikh !== undefined) await simpanTarikhSusulan(db, id, tarikh);
+  }
   return c.redirect(`/admin/rekod/${id}`);
 });
 
@@ -3170,6 +3182,7 @@ adminRoute.get('/admin/sandaran/csv/:jadual', async (c) => {
 });
 
 pasangRoutePanel(adminRoute, requireOwner);
+pasangRouteSusulan(adminRoute);
 
 // Tetapan Klinik (nama, logo, tandatangan/cop, GPS, bot, anggaran masa dll) hanya
 // untuk akaun utama — akaun staff/doktor tidak boleh membukanya atau mengubahnya.
