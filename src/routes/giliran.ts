@@ -251,12 +251,46 @@ giliranRoute.get('/giliran', async (c) => {
           <option value="60">${t(lang, '≈1 jam lagi')}</option>
         </select>
         <button type="submit">${t(lang, 'Dapatkan Nombor Giliran')}</button>
+        <p class="muted" style="margin:10px 0 0;">${t(lang, 'Dengan menekan butang ini, anda bersetuju maklumat anda digunakan untuk rawatan dan pengurusan klinik. ')}<a href="/privasi">${t(lang, 'Notis Privasi')}</a></p>
       </form>
       <p class="muted top-link" style="margin-top:14px;"><a href="/paparan">${t(lang, 'Lihat giliran semasa')}</a></p>
     </div>
     ${ocrScript(lang)}
   `;
   return c.html(page({ title: t(lang, 'Ambil Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
+
+// Notis Privasi (PDPA) — awam. Teks am; nama, alamat dan telefon klinik diambil dari Tetapan.
+giliranRoute.get('/privasi', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const klinik = escapeHtml(tetapan.nama_klinik || 'Klinik');
+  const hubungi = [tetapan.alamat, tetapan.no_telefon].filter((x) => x && String(x).trim()).map((x) => escapeHtml(String(x))).join(' · ');
+  const en = lang === 'en';
+  const bahagian: Array<[string, string]> = en
+    ? [
+        ['Who we are', `${klinik}${hubungi ? ' — ' + hubungi : ''}. This notice explains how we handle your personal data.`],
+        ['What we collect', 'Name, identity card number, address and phone number you enter when taking a queue number; your expected arrival time; and treatment details recorded by the clinic (diagnosis, treatment, notes), medical certificates, payments and receipts, and appointments. Identity card number and address are optional on the registration form, but may be needed for your treatment record or medical certificate.'],
+        ['Why we use it', 'To manage your queue and call you, to treat you, to issue medical certificates, payments and receipts, to arrange appointments and send queue notifications, to keep clinic records, and to meet legal requirements.'],
+        ['Who can see it', 'Clinic staff who need it for their work. The service providers that run this system (hosting, database and notification delivery) process it for us only to operate the system. We may disclose it to authorities when the law requires. We do not sell your data.'],
+        ['Security and retention', 'Staff access requires a password, and important actions are recorded in an activity log. We keep records for as long as needed for your care and for legal and regulatory requirements.'],
+        ['Your rights', `You may ask to see or correct your personal data. Please contact the clinic${hubungi ? ' (' + hubungi + ')' : ''}.`],
+      ]
+    : [
+        ['Siapa kami', `${klinik}${hubungi ? ' — ' + hubungi : ''}. Notis ini menerangkan bagaimana kami mengendalikan data peribadi anda.`],
+        ['Maklumat yang dikumpul', 'Nama, no. kad pengenalan, alamat dan no. telefon yang anda isi semasa mengambil nombor giliran; jangkaan masa tiba; serta maklumat rawatan yang direkodkan klinik (diagnosis, rawatan, catatan), sijil cuti sakit, bayaran dan resit, dan temujanji. No. kad pengenalan dan alamat adalah pilihan pada borang pendaftaran, tetapi mungkin diperlukan untuk rekod rawatan atau sijil cuti sakit anda.'],
+        ['Tujuan penggunaan', 'Menguruskan giliran dan memanggil anda, memberi rawatan, mengeluarkan sijil cuti sakit, bayaran dan resit, mengatur temujanji dan menghantar notifikasi giliran, menyimpan rekod klinik, serta memenuhi keperluan undang-undang.'],
+        ['Siapa boleh melihatnya', 'Kakitangan klinik yang memerlukannya untuk tugas mereka. Pembekal perkhidmatan yang menjalankan sistem ini (pengehosan, pangkalan data dan penghantaran notifikasi) memprosesnya bagi pihak kami hanya untuk menjalankan sistem. Ia boleh didedahkan kepada pihak berkuasa jika dikehendaki undang-undang. Data anda tidak dijual.'],
+        ['Keselamatan dan tempoh simpanan', 'Akses staf memerlukan kata laluan, dan tindakan penting direkodkan dalam log aktiviti. Rekod disimpan selagi perlu untuk rawatan anda serta keperluan undang-undang dan peraturan.'],
+        ['Hak anda', `Anda boleh meminta untuk melihat atau membetulkan data peribadi anda. Sila hubungi klinik${hubungi ? ' (' + hubungi + ')' : ''}.`],
+      ];
+  const isi = bahagian.map(([tajuk, teks]) => `<h2 style="margin:16px 0 4px;">${tajuk}</h2><p style="margin:0;">${teks}</p>`).join('');
+  const body = `
+    <h1>${en ? 'Privacy Notice' : 'Notis Privasi'}</h1>
+    <div class="card">${isi}</div>
+    <p class="top-link" style="text-align:center;"><a href="/giliran">${t(lang, 'Kembali')}</a></p>
+  `;
+  return c.html(page({ title: en ? 'Privacy Notice' : 'Notis Privasi', appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 giliranRoute.post('/giliran/ocr-ic', async (c) => {

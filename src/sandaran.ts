@@ -58,6 +58,7 @@ export const NAMA_MESRA: Record<string, string> = {
   kehadiran: 'Kehadiran staf',
   tetapan_klinik: 'Tetapan klinik',
   log_aktiviti: 'Log aktiviti',
+  panel_syarikat: 'Panel / syarikat',
 };
 export const namaMesra = (j: string) => NAMA_MESRA[j] || j;
 

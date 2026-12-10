@@ -67,6 +67,13 @@ export const LABEL_TINDAKAN: Array<[RegExp, string]> = [
   [/^\/admin\/pembekalan\/(\d+)\/tolak$/, 'Bekalan ubat ditolak'],
   [/^\/admin\/rekod\/(\d+)$/, 'Rekod perubatan dikemas kini'],
   [/^\/admin\/bayaran\/(\d+)$/, 'Bayaran direkodkan'],
+  [/^\/admin\/panel$/, 'Panel/syarikat ditambah'],
+  [/^\/admin\/panel\/(\d+)\/nyahaktif$/, 'Panel/syarikat dinyahaktifkan'],
+  [/^\/admin\/panel\/(\d+)\/aktifkan$/, 'Panel/syarikat diaktifkan'],
+  [/^\/admin\/panel\/(\d+)\/padam$/, 'Panel/syarikat dipadam'],
+  [/^\/admin\/panel\/bil\/(\d+)\/bayar$/, 'Bil panel ditandakan dibayar'],
+  [/^\/admin\/panel\/bil\/(\d+)\/belum$/, 'Bil panel dibatalkan sebagai dibayar'],
+  [/^\/admin\/panel\/(\d+)\/bayar-semua$/, 'Semua bil panel bulan dipilih ditandakan dibayar'],
   [/^\/admin\/mc\/(\d+)$/, 'Sijil cuti sakit dikeluarkan'],
 ];
 

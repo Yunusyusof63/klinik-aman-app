@@ -16,6 +16,7 @@ import { infoDoktorStaf, bilikDoktorHariIni, pilihBilikSendiri, kiraBilikAuto, s
 import { PILIHAN_PERCUMA, TEKS_UJI, janaGoogle, keBase64 } from '../suara_tts';
 import { ambilNomborGiliran } from './giliran';
 import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
+import { pasangRoutePanel, muatPanelAktif, sahkanPanel } from './panel';
 import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
 
@@ -470,7 +471,7 @@ adminRoute.get('/admin', async (c) => {
         <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
         <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>
         <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
-        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/log"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Log Aktiviti')}</a><a href="/admin/sandaran"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Sandaran Data')}</a>` : ''}
+        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/log"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Log Aktiviti')}</a><a href="/admin/sandaran"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Sandaran Data')}</a><a href="/admin/panel"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Panel / Syarikat')}</a>` : ''}
         <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
         <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>
         <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>${t(lang, 'Doktor')}</a>
@@ -2662,6 +2663,7 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const adaResit = await muatResitLawatan(db, id);
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
   const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan, { doktorPanggil: (rows[0] as any)?.doktor_panggil, bilik: (rows[0] as any)?.bilik });
+  const panelAktif = await muatPanelAktif(db);
   const mesejRalat: Record<string, string> = {
     jumlah: t(lang, 'Sila isi jumlah bayaran yang sah.'),
     hari: t(lang, 'Bilangan hari cuti sakit tidak sah (1 hingga 365).'),
@@ -2688,6 +2690,13 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
           <option value="kad">${t(lang, 'Kad')}</option>
           <option value="e-wallet">${t(lang, 'E-Wallet')}</option>
         </select>
+        ${panelAktif.length ? `<label>${t(lang, 'Panel / Syarikat (jika pesakit panel)')}</label>
+        <select name="panel_id">
+          <option value="">${t(lang, '— Bukan pesakit panel —')}</option>
+          ${panelAktif.map((p) => `<option value="${p.id}">${escapeHtml(p.nama)}</option>`).join('')}
+        </select>
+        <input name="no_jaminan" maxlength="60" placeholder="${t(lang, 'No. surat jaminan (pilihan)')}" autocomplete="off" style="margin-top:6px;" />
+        <p class="muted" style="margin:4px 0 0;">${t(lang, 'Jika panel dipilih, kaedah bayaran dicatat sebagai Panel dan bil masuk penyata panel.')}</p>` : ''}
 
         <h2 style="font-size:1.05rem;margin:18px 0 0;">${t(lang, 'Cuti Sakit')}</h2>
         <p class="muted" style="margin:2px 0 0;">${t(lang, 'Biarkan kosong jika tiada cuti sakit.')}</p>
@@ -2777,7 +2786,13 @@ adminRoute.post('/admin/bayaran/:id', async (c) => {
   let noResit = '';
   if (mahuBayar) {
     noResit = await janaNoResitSeterusnya(db);
-    await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
+    const panelId = await sahkanPanel(db, form.get('panel_id'));
+    if (panelId) {
+      const noJaminan = String(form.get('no_jaminan') || '').trim().slice(0, 60);
+      await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit, panel_id, no_jaminan) VALUES (${id}, ${jumlahRm}, 'panel', ${noResit}, ${panelId}, ${noJaminan || null})`;
+    } else {
+      await db`INSERT INTO bayaran (giliran_id, jumlah_rm, kaedah, no_resit) VALUES (${id}, ${jumlahRm}, ${kaedah}, ${noResit})`;
+    }
   }
   let tokenMc = '';
   if (mahuMc) {
@@ -3153,6 +3168,8 @@ adminRoute.get('/admin/sandaran/csv/:jadual', async (c) => {
     'Cache-Control': 'no-store',
   } });
 });
+
+pasangRoutePanel(adminRoute, requireOwner);
 
 // Tetapan Klinik (nama, logo, tandatangan/cop, GPS, bot, anggaran masa dll) hanya
 // untuk akaun utama — akaun staff/doktor tidak boleh membukanya atau mengubahnya.
