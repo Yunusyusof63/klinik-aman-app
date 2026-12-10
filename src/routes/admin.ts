@@ -236,6 +236,8 @@ adminRoute.get('/admin', async (c) => {
         db`SELECT nama_ubat, kuantiti, unit FROM stok_ubat WHERE kuantiti <= 10 ORDER BY kuantiti ASC LIMIT 5`,
         db`SELECT COUNT(*)::int AS n FROM temujanji WHERE status = 'dijadual' AND tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date`,
         db`SELECT (s.staff_id IS NULL) AS pemilik, k.masa_masuk, k.masa_keluar FROM admin_sesi s LEFT JOIN admin_staff st ON st.id = s.staff_id LEFT JOIN kehadiran k ON k.nama_staff = COALESCE(st.nama, ${NAMA_ADMIN_UTAMA}) AND k.tarikh = (now() AT TIME ZONE 'Asia/Kuala_Lumpur')::date WHERE s.token = ${getCookie(c, 'admin_sesi') || ''} LIMIT 1`,
+        db`SELECT bilik, doktor_id FROM bilik_doktor WHERE tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date`,
+        db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`,
       ],
       { readOnly: true }
     ),
@@ -243,6 +245,9 @@ adminRoute.get('/admin', async (c) => {
   const [menunggu, dipanggil, pesakitHariIni, selesaiHariIni, purataTungguRows, stokRendah] = hasilDash as any[][];
   const temujanjiHariIni = Number(((hasilDash as any[][])[6]?.[0] as any)?.n) || 0;
   const rekodKehadiranSaya = (hasilDash as any[][])[7]?.[0] as RekodSaya;
+  const doktorBilikHariIni = new Map<number, number>();
+  for (const r of ((hasilDash as any[][])[8] || []) as any[]) doktorBilikHariIni.set(Number(r.bilik), Number(r.doktor_id));
+  const doktorAktif = ((hasilDash as any[][])[9] || []) as any[];
   // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
   // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
   // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
@@ -301,6 +306,29 @@ adminRoute.get('/admin', async (c) => {
     ralatBilikHtml = `<div role="alert" style="background:#FDECEA;border:1px solid #E8A39B;color:#8A1F11;border-radius:10px;padding:10px 12px;margin:8px 0;font-weight:600;">${escapeHtml(mesej)}</div>`;
   }
   const purataTunggu = Math.round(Number((purataTungguRows[0] as any).purata_minit));
+
+  // Doktor bilik hari ini (hanya bila bilik ≥ 2). Setiap bilik dipilih seorang doktor;
+  // simpanan automatik bila pilihan ditukar. Sah untuk hari klinik ini sahaja —
+  // esok pagi kosong semula, jadi doktor semalam tak tersangkut pada MC hari lain.
+  const kadDoktorBilik = banyakBilik && doktorAktif.length
+    ? `<div class="card" style="border-left:4px solid var(--teal);">
+      <b>${t(lang, 'Doktor Bilik Hari Ini')}</b>
+      <p class="muted" style="margin:2px 0 10px;font-size:.82rem;">${t(lang, 'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya.')}</p>
+      ${Array.from({ length: nBilik }, (_, i) => {
+        const b = i + 1;
+        const dipilih = doktorBilikHariIni.get(b);
+        return `<form method="post" action="/admin/doktor-bilik" style="display:flex;gap:8px;align-items:center;margin:0 0 8px;">
+          <span style="min-width:64px;font-weight:700;">${labelBilik(lang, b)}</span>
+          <input type="hidden" name="bilik" value="${b}" />
+          <select name="doktor_id" onchange="this.form.submit()" style="flex:1;margin:0;">
+            <option value="">${t(lang, '— Tiada (ikut syif / lalai)')}</option>
+            ${doktorAktif.map((d: any) => `<option value="${d.id}"${dipilih === Number(d.id) ? ' selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
+          </select>
+          <noscript><button type="submit" class="btn-secondary">${t(lang, 'Simpan')}</button></noscript>
+        </form>`;
+      }).join('')}
+    </div>`
+    : '';
 
   // Teks suara pilihan: bila "Sebut nama" dihidupkan, telefon/komputer staff
   // menyebut nombor & nama pesakit SEBELUM panggilan dihantar. Sama bunyi dengan
@@ -432,6 +460,8 @@ adminRoute.get('/admin', async (c) => {
         <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Kemaskini Jangkaan Tiba')}</button>
       </form>
     </div>
+
+    ${kadDoktorBilik}
 
     <div class="stat-grid2">
       <div class="stat-card2 stat-card2-brand">
@@ -616,11 +646,13 @@ adminRoute.post('/admin/panggil/:id', async (c) => {
       const masihMenunggu = await db`SELECT 1 FROM pesakit_giliran WHERE id = ${id} AND status = 'menunggu'`;
       return c.redirect(masihMenunggu.length ? '/admin?ralat=bilik_sibuk&b=' + bilik : '/admin');
     }
+    await catatDoktorPemanggil(c, db, id);
     const urlPanggilBilik = new URL(c.req.url);
     c.executionCtx.waitUntil(hantarPanggilan(c.env, id, `${urlPanggilBilik.protocol}//${urlPanggilBilik.host}`).catch(() => {}));
     return c.redirect('/admin');
   }
   await db`UPDATE pesakit_giliran SET status = 'dipanggil', dipanggil_pada = now() WHERE id = ${id}`;
+  await catatDoktorPemanggil(c, db, id);
   // Maklumkan pesakit melalui notifikasi telefon / Telegram (walaupun skrin
   // tiket sudah ditutup). Di belakang tabir supaya admin tak perlu menunggu.
   const urlPanggil = new URL(c.req.url);
@@ -641,9 +673,28 @@ adminRoute.post('/admin/selesai/:id', async (c) => {
 adminRoute.post('/admin/tunda/:id', async (c) => {
   const db = sql(c.env);
   const id = c.req.param('id');
-  await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now(), bilik = NULL WHERE id = ${id}`;
+  await db`UPDATE pesakit_giliran SET status = 'menunggu', dipanggil_pada = NULL, ditunda_pada = now(), bilik = NULL, doktor_panggil = NULL WHERE id = ${id}`;
   return c.redirect('/admin');
 });
+
+// Catat doktor yang menekan Panggil: akaun staf yang dipautkan kepada seorang doktor
+// (aktif). Akaun tanpa pautan (admin utama / staf kaunter) → NULL, dan borang
+// bayaran/MC guna doktor bilik hari ini, kemudian syif, kemudian doktor lalai.
+// Pernyataan berasingan SELEPAS panggilan berjaya, dan tak pernah menghalang panggilan
+// jika ia gagal.
+async function catatDoktorPemanggil(c: any, db: any, giliranId: string): Promise<void> {
+  try {
+    const token = getCookie(c, 'admin_sesi') || '';
+    await db`UPDATE pesakit_giliran SET doktor_panggil = (
+        SELECT st.doktor_id FROM admin_sesi s
+        JOIN admin_staff st ON st.id = s.staff_id
+        JOIN doktor d ON d.id = st.doktor_id AND d.aktif = true
+        WHERE s.token = ${token} AND s.dicipta_pada > now() - interval '30 days' LIMIT 1
+      ) WHERE id = ${giliranId} AND status = 'dipanggil'`;
+  } catch {
+    // Pemanggil tak dikenali — borang bayaran/MC akan jatuh balik ke cadangan lain.
+  }
+}
 
 // Togol status kehadiran doktor — bila ditandakan "tiada", notis dipaparkan
 // di laman pelanggan (borang daftar & skrin tiket/status) supaya pesakit
@@ -663,6 +714,25 @@ adminRoute.post('/admin/doktor-hadir/tiada', async (c) => {
 adminRoute.post('/admin/doktor-hadir/hadir', async (c) => {
   const db = sql(c.env);
   await db`UPDATE tetapan_klinik SET doktor_hadir = true, doktor_tiada_sejak = NULL, doktor_dijangka_tiba = NULL WHERE id = 1`;
+  return c.redirect('/admin');
+});
+
+// Tetapkan doktor bagi satu bilik untuk hari klinik ini. Nilai kosong = buang pilihan.
+adminRoute.post('/admin/doktor-bilik', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const tetapanBilik = (await db`SELECT bilangan_bilik FROM tetapan_klinik WHERE id = 1`)[0] as any;
+  const bilik = bacaBilik(form.get('bilik'), bilikN(tetapanBilik));
+  if (!bilik) return c.redirect('/admin');
+  const mentah = String(form.get('doktor_id') || '').trim();
+  if (!/^\d{1,9}$/.test(mentah)) {
+    await db`DELETE FROM bilik_doktor WHERE tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date AND bilik = ${bilik}`;
+  } else {
+    // Hanya doktor aktif yang wujud boleh dipilih (SELECT ... FROM doktor menapis id tak sah).
+    await db`INSERT INTO bilik_doktor (tarikh, bilik, doktor_id)
+      SELECT ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date, ${bilik}, d.id FROM doktor d WHERE d.id = ${parseInt(mentah, 10)} AND d.aktif = true
+      ON CONFLICT (tarikh, bilik) DO UPDATE SET doktor_id = EXCLUDED.doktor_id, dikemaskini_pada = now()`;
+  }
   return c.redirect('/admin');
 });
 
@@ -817,7 +887,12 @@ adminRoute.get('/admin/staff', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
   const db = sql(c.env);
-  const staff = await db`SELECT id, nama, aktif, dicipta_pada FROM admin_staff ORDER BY dicipta_pada DESC`;
+  const [staff, doktorAktif] = await Promise.all([
+    db`SELECT id, nama, aktif, dicipta_pada, doktor_id FROM admin_staff ORDER BY dicipta_pada DESC`,
+    db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`,
+  ]);
+  const pilihanDoktorStaf = (dipilih: unknown): string => `<option value="">${t(lang, '— Bukan doktor')}</option>` +
+    (doktorAktif as any[]).map((d: any) => `<option value="${d.id}"${Number(dipilih) === Number(d.id) ? ' selected' : ''}>${escapeHtml(d.nama)}</option>`).join('');
   const tambah = c.req.query('tambah') === '1';
   const ralat = c.req.query('ralat');
 
@@ -832,6 +907,13 @@ adminRoute.get('/admin/staff', async (c) => {
           <button type="submit">${t(lang, 'Padam')}</button>
         </form>
       </span>
+    </div>
+    <div class="row">
+      <form method="post" action="/admin/staff/${r.id}/doktor" style="display:flex;gap:8px;align-items:center;width:100%;">
+        <span class="muted" style="white-space:nowrap;">${t(lang, 'Akaun doktor:')}</span>
+        <select name="doktor_id" onchange="this.form.submit()" style="flex:1;margin:0;">${pilihanDoktorStaf(r.doktor_id)}</select>
+        <noscript><button type="submit">${t(lang, 'Simpan')}</button></noscript>
+      </form>
     </div>
     <div class="row">
       <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;">
@@ -853,6 +935,9 @@ adminRoute.get('/admin/staff', async (c) => {
         <input name="nama" autocomplete="off" required />
         <label>${t(lang, 'Kata Laluan')}</label>
         <input name="kata_laluan" type="password" autocomplete="off" required />
+        ${doktorAktif.length ? `<label>${t(lang, 'Akaun doktor (pilihan)')}</label>
+        <select name="doktor_id">${pilihanDoktorStaf(null)}</select>
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Jika akaun ini milik seorang doktor, pilih doktor itu. Bila akaun ini tekan Panggil, doktor itu direkodkan sebagai yang memanggil dan dipilih sendiri pada borang bayaran dan cuti sakit.')}</p>` : ''}
         <button type="submit">${t(lang, 'Tambah Staff')}</button>
       </form>
     </div>
@@ -872,7 +957,10 @@ adminRoute.post('/admin/staff', async (c) => {
   if (!nama || !kataLaluan) return c.redirect('/admin/staff');
   const hash = await hashPassword(kataLaluan);
   try {
-    await db`INSERT INTO admin_staff (nama, kata_laluan_hash) VALUES (${nama}, ${hash})`;
+    const doktorMentah = String(form.get('doktor_id') || '').trim();
+    const doktorId = /^\d{1,9}$/.test(doktorMentah) ? parseInt(doktorMentah, 10) : null;
+    // Pautan doktor hanya diterima jika doktor itu wujud dan aktif.
+    await db`INSERT INTO admin_staff (nama, kata_laluan_hash, doktor_id) VALUES (${nama}, ${hash}, (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true))`;
   } catch (e) {
     return c.redirect('/admin/staff?ralat=wujud');
   }
@@ -888,6 +976,15 @@ adminRoute.post('/admin/staff/:id/nyahaktif', async (c) => {
 adminRoute.post('/admin/staff/:id/aktifkan', async (c) => {
   const db = sql(c.env);
   await db`UPDATE admin_staff SET aktif = true WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff');
+});
+
+adminRoute.post('/admin/staff/:id/doktor', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const mentah = String(form.get('doktor_id') || '').trim();
+  const doktorId = /^\d{1,9}$/.test(mentah) ? parseInt(mentah, 10) : null;
+  await db`UPDATE admin_staff SET doktor_id = (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true) WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/staff');
 });
 
@@ -2430,12 +2527,12 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
-  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT nama, no_kp, bilik, doktor_panggil FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
   const adaResit = await muatResitLawatan(db, id);
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
-  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan);
+  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan, { doktorPanggil: (rows[0] as any)?.doktor_panggil, bilik: (rows[0] as any)?.bilik });
   const mesejRalat: Record<string, string> = {
     jumlah: t(lang, 'Sila isi jumlah bayaran yang sah.'),
     hari: t(lang, 'Bilangan hari cuti sakit tidak sah (1 hingga 365).'),
@@ -2620,11 +2717,23 @@ adminRoute.get('/admin/resit/:noResit', async (c) => {
   return c.html(page({ title: t(lang, 'Resit Berjaya Dijana'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
-// Dropdown doktor untuk borang sijil cuti sakit — cadang doktor mengikut
-// syif semasa (jika ditetapkan). Dipakai oleh borang gabungan bayaran + cuti sakit
-// dan borang sijil asal.
-async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any): Promise<string> {
-  const senaraiDoktor = await db`SELECT id, nama, syif_mula, syif_akhir FROM doktor WHERE aktif = true ORDER BY nama ASC`;
+// Dropdown doktor untuk borang sijil cuti sakit. Susunan cadangan (yang pertama
+// sah menang): 1) doktor yang menekan Panggil dengan akaun dipautkan, 2) doktor
+// bilik hari ini bagi bilik pesakit (bila bilik ≥ 2), 3) doktor yang syifnya
+// meliputi waktu sekarang, 4) doktor lalai klinik. Dipakai oleh borang gabungan
+// bayaran + cuti sakit dan borang sijil asal.
+type KonteksDoktor = { doktorPanggil?: unknown; bilik?: unknown };
+async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any, konteks: KonteksDoktor = {}): Promise<string> {
+  const doktorPanggilId = Number(konteks.doktorPanggil);
+  const bilikPesakit = bilikN(tetapan) >= 2 ? bilikSah(konteks.bilik) : null;
+  const bilikPesakitSah = bilikPesakit !== null && bilikPesakit <= bilikN(tetapan) ? bilikPesakit : null;
+  const [senaraiDoktor, doktorBilikRows] = await Promise.all([
+    db`SELECT id, nama, syif_mula, syif_akhir FROM doktor WHERE aktif = true ORDER BY nama ASC`,
+    bilikPesakitSah !== null
+      ? db`SELECT doktor_id FROM bilik_doktor WHERE tarikh = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date AND bilik = ${bilikPesakitSah}`
+      : Promise.resolve([] as any[]),
+  ]);
+  const doktorMengikutId = (id: unknown) => (senaraiDoktor as any[]).find((d: any) => Number(d.id) === Number(id));
 
   // Cadangkan doktor secara automatik ikut waktu semasa (syif), jika ada ditetapkan.
   const masaKiniBahagian = new Intl.DateTimeFormat('en-GB', {
@@ -2643,10 +2752,19 @@ async function pilihanDoktorHtml(db: any, lang: Lang, tetapan: any): Promise<str
     if (a <= b) return minitSekarang >= a && minitSekarang < b;
     return minitSekarang >= a || minitSekarang < b; // syif merentasi tengah malam
   };
-  const doktorDicadang = senaraiDoktor.find((d: any) => d.syif_mula && d.syif_akhir && dalamSyif(String(d.syif_mula).slice(0, 5), String(d.syif_akhir).slice(0, 5)));
+  let doktorDicadang: any = null;
+  let sebabCadangan = '';
+  const doktorPemanggil = Number.isInteger(doktorPanggilId) && doktorPanggilId > 0 ? doktorMengikutId(doktorPanggilId) : undefined;
+  const doktorBilik = (doktorBilikRows as any[]).length ? doktorMengikutId((doktorBilikRows as any[])[0].doktor_id) : undefined;
+  if (doktorPemanggil) { doktorDicadang = doktorPemanggil; sebabCadangan = t(lang, '(doktor yang memanggil pesakit ini)'); }
+  else if (doktorBilik) { doktorDicadang = doktorBilik; sebabCadangan = t(lang, '(doktor bilik ini hari ini)'); }
+  else {
+    doktorDicadang = (senaraiDoktor as any[]).find((d: any) => d.syif_mula && d.syif_akhir && dalamSyif(String(d.syif_mula).slice(0, 5), String(d.syif_akhir).slice(0, 5))) || null;
+    if (doktorDicadang) sebabCadangan = t(lang, '(dicadangkan ikut waktu semasa)');
+  }
 
   const pilihanDoktor = senaraiDoktor.length
-    ? `<label>${t(lang, 'Doktor')}${doktorDicadang ? ` <span class="muted">${t(lang, '(dicadangkan ikut waktu semasa)')}</span>` : ''}</label>
+    ? `<label>${t(lang, 'Doktor')}${doktorDicadang ? ` <span class="muted">${sebabCadangan}</span>` : ''}</label>
        <select name="doktor_id">
          ${senaraiDoktor.map((d: any) => `<option value="${d.id}" ${doktorDicadang && (d as any).id === (doktorDicadang as any).id ? 'selected' : ''}>${escapeHtml(d.nama)}</option>`).join('')}
          <option value="" ${doktorDicadang ? '' : 'selected'}>${escapeHtml(tetapan.nama_doktor)} ${t(lang, '(lalai — tetapan klinik)')}</option>
@@ -2694,11 +2812,11 @@ adminRoute.get('/admin/mc/:id', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const id = c.req.param('id');
-  const rows = await db`SELECT nama, no_kp FROM pesakit_giliran WHERE id = ${id}`;
+  const rows = await db`SELECT nama, no_kp, bilik, doktor_panggil FROM pesakit_giliran WHERE id = ${id}`;
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
-  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan);
+  const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan, { doktorPanggil: (rows[0] as any)?.doktor_panggil, bilik: (rows[0] as any)?.bilik });
   const body = `
     <h1>${t(lang, 'Jana Sijil Cuti Sakit')}</h1>
     <div class="card">

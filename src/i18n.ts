@@ -273,6 +273,15 @@ const KAMUS: Record<string, string> = {
 
   // ===== Admin: doktor =====
   'Tambah Doktor': 'Add Doctor',
+  'Doktor Bilik Hari Ini': 'Doctor per Room Today',
+  'Pilih doktor bagi setiap bilik. Borang bayaran dan cuti sakit akan memilih doktor ini untuk pesakit bilik itu, kecuali doktor memanggil sendiri dengan akaunnya.': "Choose a doctor for each room. The payment and medical-leave forms will pre-select this doctor for that room's patients, unless the doctor called the patient with their own account.",
+  '— Tiada (ikut syif / lalai)': '— None (use shift / default)',
+  '— Bukan doktor': '— Not a doctor',
+  'Akaun doktor:': 'Doctor account:',
+  'Akaun doktor (pilihan)': 'Doctor account (optional)',
+  'Jika akaun ini milik seorang doktor, pilih doktor itu. Bila akaun ini tekan Panggil, doktor itu direkodkan sebagai yang memanggil dan dipilih sendiri pada borang bayaran dan cuti sakit.': 'If this account belongs to a doctor, choose that doctor. When this account presses Call, that doctor is recorded as the caller and is pre-selected on the payment and medical-leave forms.',
+  '(doktor yang memanggil pesakit ini)': '(doctor who called this patient)',
+  '(doktor bilik ini hari ini)': "(this room's doctor today)",
   'Nama Doktor': 'Doctor Name',
   'No. Pendaftaran (pilihan)': 'Registration No. (optional)',
   'Waktu Mula Syif (pilihan)': 'Shift Start Time (optional)',
