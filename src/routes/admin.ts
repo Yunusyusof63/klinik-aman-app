@@ -904,6 +904,7 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       <span>
         <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
         <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? t(lang, 'Lihat/Edit Rekod') : t(lang, 'Tambah Rekod')}</a>
+        <a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Resit / Sijil')}</a>
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada rekod lawatan lagi.')}</p>`;
@@ -2674,6 +2675,7 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const nama = rows[0] ? (rows[0] as any).nama : '';
   const noKpSedia = rows[0] ? (rows[0] as any).no_kp || '' : '';
   const adaResit = await muatResitLawatan(db, id);
+  const adaMc = await muatMcLawatan(db, id);
   const hariIni = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur' }).format(new Date());
   const pilihanDoktor = await pilihanDoktorHtml(db, lang, tetapan, { doktorPanggil: (rows[0] as any)?.doktor_panggil, bilik: (rows[0] as any)?.bilik });
   const panelAktif = await muatPanelAktif(db);
@@ -2688,6 +2690,13 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
   const labelJanaMc = t(lang, 'Jana Resit dan Sijil');
   const body = `
     <h1>${t(lang, 'Bayaran, Resit dan Cuti Sakit')}</h1>
+    ${adaResit || adaMc ? `<div class="card">
+      <h2 style="font-size:1.05rem;margin:0 0 6px;">${t(lang, 'Dokumen lawatan ini (boleh dibuka bila-bila masa)')}</h2>
+      <div class="actions">
+        ${adaResit ? `<a class="btn btn-secondary" href="/admin/resit/${encodeURIComponent(adaResit.noResit)}">${t(lang, 'Buka Resit ')}${escapeHtml(adaResit.noResit)}</a>` : ''}
+        ${adaMc ? `<a class="btn btn-secondary" href="/admin/mc-berjaya/${adaMc.token}">${t(lang, 'Buka Sijil Cuti Sakit')} (${adaMc.bilanganHari} ${t(lang, 'hari')})</a>` : ''}
+      </div>
+    </div>` : ''}
     <div class="card">
       <p><b>${escapeHtml(nama)}</b></p>
       ${ralat ? `<p style="color:var(--danger);font-weight:600;">${ralat}</p>` : ''}
