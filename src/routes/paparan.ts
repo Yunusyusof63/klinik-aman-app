@@ -12,6 +12,9 @@ export const paparanRoute = new Hono<{ Bindings: Env }>();
 // pilihan bahasa dalam kuki peranti, supaya TV tak tersasar ke English.
 function bahasaPaparan(): Lang { return 'bm'; }
 
+// Tanda versi skrin ini — hanya dicatat dalam rekod diagnostik (supaya jelas skrin TV sudah muat versi terbaru atau belum).
+const VERSI_PAPARAN = '2026-12-11-suara-telefon';
+
 type Db = ReturnType<typeof sql>;
 
 // Keadaan semasa untuk skrin paparan di kaunter: nombor yang sedang dipanggil
@@ -84,7 +87,10 @@ paparanRoute.post('/paparan/diag', async (c) => {
   const ua = (c.req.header('user-agent') || '').slice(0, 160);
   const db = sql(c.env);
   const bil = await db`SELECT count(*)::int AS n FROM diag_paparan`;
-  if ((((bil[0] as any) || {}).n || 0) >= 400) return c.json({ ok: true });
+  if ((((bil[0] as any) || {}).n || 0) >= 400) {
+    // Penuh: buang 150 baris terlama supaya rekod terkini sentiasa masuk.
+    try { await db`DELETE FROM diag_paparan WHERE id IN (SELECT id FROM diag_paparan ORDER BY id ASC LIMIT 150)`; } catch {}
+  }
   await db`INSERT INTO diag_paparan (sesi, acara, butiran, ua) VALUES (${sesi}, ${acara}, ${butiran}, ${ua})`;
   return c.json({ ok: true });
 });
@@ -187,11 +193,14 @@ paparanRoute.get('/paparan', async (c) => {
       var panggilNoEl = document.getElementById('pp-panggil-no');
       var btnAktif = document.getElementById('pp-aktif');
 
-      // ---- Semakan bunyi (hanya bila alamat ada ?diag=1) ----
+      // ---- Rekod diagnostik suara: peristiwa penting sentiasa direkod (pelayan hadkan & bersihkan lama);
+      //      selebihnya hanya bila alamat ada ?diag=1. Tiada data pesakit — hanya nombor giliran & maklumat bunyi. ----
+      var VERSI = ${JSON.stringify(VERSI_PAPARAN)};
       var DIAG = /[?&]diag=1/.test(location.search);
+      var KUNCI_REKOD = { muat: 1, aktif: 1, umum: 1, suara: 1, main_ok: 1, main_ralat: 1, main_tolak: 1, main_masa: 1, peranti: 1 };
       var SESI = Math.random().toString(36).slice(2, 8);
       function diag(e, d) {
-        if (!DIAG) return;
+        if (!DIAG && !KUNCI_REKOD[e]) return;
         try {
           fetch('/paparan/diag', { method: 'POST', headers: { 'content-type': 'application/json' }, keepalive: true,
             body: JSON.stringify({ s: SESI, e: e, d: String(d === undefined ? '' : d).slice(0, 280) }) }).catch(function () {});
@@ -202,7 +211,6 @@ paparanRoute.get('/paparan', async (c) => {
       var bunyiAktif = false;
       var audioCtx = null;
       var elSuara = null;           // elemen <audio> dibuka kuncinya oleh sentuhan pertama
-      var cacheSuara = {};          // no -> blob URL suara Melayu
       var barisan = [];             // panggilan menunggu giliran diumumkan
       var sedangUmum = false;
       var gagalBerturut = 0;
@@ -241,7 +249,10 @@ paparanRoute.get('/paparan', async (c) => {
           try {
             var u = new SpeechSynthesisUtterance(kataNombor + sebutNo(no) + (bilik ? teksBilikPeranti + bilik + '.' : teksMasuk));
             u.lang = BM ? 'ms-MY' : 'en-US'; u.rate = 0.9;
-            var v = cariSuaraTerbaik(); if (v) u.voice = v;
+            var v = cariSuaraTerbaik();
+            // Tiada suara Melayu/Indonesia pada peranti ini: senyap sahaja (jangan biar suara Inggeris menyebut teks Melayu).
+            if (!v) { diag('peranti', 'tiada suara ms/id - senyap'); selesai(); return; }
+            u.voice = v;
             u.onend = selesai; u.onerror = selesai;
             window.speechSynthesis.cancel();
             window.speechSynthesis.speak(u);
@@ -249,20 +260,61 @@ paparanRoute.get('/paparan', async (c) => {
           } catch (e) { selesai(); }
         });
       }
-      // Suara Melayu perempuan (sama seperti tiket pesakit) — disimpan di pelayar & pelayan.
-      function ambilSuaraMelayu(no, bilik) {
+      // ---- Suara Melayu perempuan: CARA YANG SAMA seperti telefon pesakit ----
+      // Fail suara dari pelayan dinyahkod, digabung dengan loceng (loceng + suara, 2 kali) menjadi satu fail WAV, lalu dimainkan.
+      function nyahkodMp3(ab) {
+        return new Promise(function (ok, gagal) {
+          var AC = window.OfflineAudioContext || window.webkitOfflineAudioContext;
+          if (!AC) { gagal(new Error('tiada OfflineAudioContext')); return; }
+          var ctx = new AC(1, 1, 24000);
+          var p = ctx.decodeAudioData(ab, ok, function (e) { gagal(e || new Error('nyahkod gagal')); });
+          if (p && p.then) p.then(ok, function (e) { gagal(e || new Error('nyahkod gagal')); });
+        }).then(function (buf) { return { data: buf.getChannelData(0), sr: buf.sampleRate }; });
+      }
+      function gabungPengumuman(suara, sr) {
+        var puncak = 0, i;
+        for (i = 0; i < suara.length; i++) { var a = Math.abs(suara[i]); if (a > puncak) puncak = a; }
+        var skala = puncak > 0.01 ? Math.min(4, 0.9 / puncak) : 1;
+        var sv = new Float32Array(suara.length);
+        for (i = 0; i < suara.length; i++) sv[i] = Math.max(-1, Math.min(1, suara[i] * skala));
+        function senyapPcm(s) { return new Float32Array(Math.floor(sr * s)); }
+        function locengPcm(s) {
+          var n = Math.floor(sr * s), o = new Float32Array(n);
+          for (var j = 0; j < n; j++) {
+            var t = j / sr, k = t % 0.55, f = (Math.floor(t / 0.55) % 2 === 0) ? 880 : 1175;
+            var env = k < 0.01 ? k / 0.01 : Math.exp(-(k - 0.01) * 5);
+            o[j] = Math.sin(2 * Math.PI * f * t) * env * 0.85;
+          }
+          return o;
+        }
+        var sekali = [locengPcm(2.2), senyapPcm(0.5), sv];
+        var bhg = sekali.concat([senyapPcm(2.0)], sekali);
+        var jum = 0;
+        for (i = 0; i < bhg.length; i++) jum += bhg[i].length;
+        var buf = new ArrayBuffer(44 + jum * 2), v = new DataView(buf);
+        function tulis(o, t) { for (var q = 0; q < t.length; q++) v.setUint8(o + q, t.charCodeAt(q)); }
+        tulis(0, 'RIFF'); v.setUint32(4, 36 + jum * 2, true); tulis(8, 'WAVE'); tulis(12, 'fmt ');
+        v.setUint32(16, 16, true); v.setUint16(20, 1, true); v.setUint16(22, 1, true);
+        v.setUint32(24, sr, true); v.setUint32(28, sr * 2, true); v.setUint16(32, 2, true); v.setUint16(34, 16, true);
+        tulis(36, 'data'); v.setUint32(40, jum * 2, true);
+        var pos = 44;
+        for (i = 0; i < bhg.length; i++) {
+          for (var m = 0; m < bhg[i].length; m++) { v.setInt16(pos, Math.round(Math.max(-1, Math.min(1, bhg[i][m])) * 32767), true); pos += 2; }
+        }
+        return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
+      }
+      // Ambil fail suara Melayu; dicuba semula 3 kali supaya tak mudah jatuh ke suara lain.
+      function ambilMp3Ms(no, bilik) {
         var kunciC = bilik ? no + '/' + bilik : String(no);
-        if (cacheSuara[kunciC]) return Promise.resolve(cacheSuara[kunciC]);
         var cuba = 0;
         function sekali() {
           return fetch('/giliran/suara-ms/' + kunciC).then(function (r) {
             if (!r.ok) throw new Error('http ' + r.status);
-            return r.blob();
-          }).then(function (b) {
-            if (!b || b.size < 500) throw new Error('kosong');
-            var u = URL.createObjectURL(b); cacheSuara[kunciC] = u; return u;
+            return r.arrayBuffer();
+          }).then(function (ab) {
+            if (!ab || ab.byteLength < 500) throw new Error('kosong');
+            return ab;
           }).catch(function (e) {
-            // Suara Melayu sengaja dicuba semula (3 kali) supaya tak jatuh ke suara peranti yang mungkin bukan Melayu.
             cuba++;
             if (cuba >= 3) throw e;
             return tunggu(900).then(sekali);
@@ -270,7 +322,17 @@ paparanRoute.get('/paparan', async (c) => {
         }
         return sekali();
       }
-      function mainFail(url) {
+      // Gantian kedua: suara Melayu buatan pelayan (sama seperti gantian di telefon pesakit).
+      function ambilEspeakWav(no, bilik) {
+        return fetch('/giliran/suara/bm/' + no + (bilik ? '/' + bilik : '')).then(function (r) {
+          if (!r.ok) throw new Error('http ' + r.status);
+          return r.blob();
+        }).then(function (b) {
+          if (!b || b.size < 500) throw new Error('kosong');
+          return URL.createObjectURL(new Blob([b], { type: 'audio/wav' }));
+        });
+      }
+      function mainFail(url, had) {
         return new Promise(function (selesai) {
           try {
             var a = elSuara || (elSuara = new Audio());
@@ -278,11 +340,12 @@ paparanRoute.get('/paparan', async (c) => {
             function tamat() { if (habis) return; habis = true; selesai(true); }
             a.onended = function () { diag('main_tamat', 'ended'); tamat(); };
             a.onerror = function () { diag('main_ralat', 'kod=' + (a.error && a.error.code)); if (!habis) { habis = true; selesai(false); } };
+            a.muted = false; a.volume = 1;
             a.src = url;
             var p = a.play();
             if (p && p.then) p.then(function () { diag('main_ok', 'dur=' + a.duration + ' vol=' + a.volume + ' muted=' + a.muted + ' vis=' + document.visibilityState); }, function () {});
             if (p && p.catch) p.catch(function (er) { diag('main_tolak', er && er.name); if (!habis) { habis = true; selesai(false); } });
-            setTimeout(function () { if (!habis) diag('main_masa', '12s'); tamat(); }, 12000);
+            setTimeout(function () { if (!habis) diag('main_masa', String(had || 12000)); tamat(); }, had || 12000);
           } catch (e) { selesai(false); }
         });
       }
@@ -319,21 +382,48 @@ paparanRoute.get('/paparan', async (c) => {
         }
         panggilEl.style.display = hidup ? 'flex' : 'none';
       }
+      // Main suara panggilan: (1) cara telefon pesakit — loceng + suara Melayu digabung, 2 kali;
+      // (2) fail suara terus (jika peranti tak dapat nyahkod); (3) suara Melayu pelayan; (4) suara peranti Melayu/Indonesia sahaja.
+      async function mainkanSuara(p) {
+        var ab = null, ok = false;
+        try { ab = await ambilMp3Ms(p.no, p.bilik); diag('suara', 'ms ok ' + ab.byteLength); }
+        catch (e) { diag('suara', 'ms gagal ' + (e && e.message)); }
+        if (ab) {
+          try {
+            var d = await nyahkodMp3(ab.slice(0));
+            if (!d.data || d.data.length < d.sr * 0.5) throw new Error('terlalu pendek');
+            ok = await mainFail(gabungPengumuman(d.data, d.sr), 25000);
+            diag('suara', 'wav ' + (ok ? 'ok' : 'gagal'));
+          } catch (e) { diag('suara', 'nyahkod gagal ' + (e && e.message)); }
+          if (!ok) {
+            var u2 = URL.createObjectURL(new Blob([ab], { type: 'audio/mpeg' }));
+            await loceng();
+            for (var k2 = 0; k2 < 2; k2++) {
+              ok = await mainFail(u2, 12000);
+              if (!ok) break;
+              if (k2 === 0) await tunggu(2200);
+            }
+            diag('suara', 'mp3 ' + (ok ? 'ok' : 'gagal'));
+          }
+        }
+        if (!ok) {
+          try { ok = await mainFail(await ambilEspeakWav(p.no, p.bilik), 25000); diag('suara', 'espeak ' + (ok ? 'ok' : 'gagal')); }
+          catch (e) { diag('suara', 'espeak gagal ' + (e && e.message)); }
+        }
+        if (!ok) {
+          await loceng();
+          diag('peranti', 'guna suara peranti');
+          await sebutDenganPeranti(p.no, p.bilik);
+          await tunggu(2200);
+          await sebutDenganPeranti(p.no, p.bilik);
+        }
+      }
       async function umumkan(p) {
         paparPanggilan(p.no, true, p.bilik);
         var mula = Date.now();
-        diag('umum', 'no=' + p.no + ' bilik=' + p.bilik + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState + ' ctx=' + (audioCtx && audioCtx.state));
+        diag('umum', 'no=' + p.no + ' bilik=' + p.bilik + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState + ' v=' + VERSI);
         if (bunyiAktif) {
-          await loceng();
-          diag('loceng', 'ctx=' + (audioCtx && audioCtx.state));
-          var url = null;
-          if (BM) { try { url = await ambilSuaraMelayu(p.no, p.bilik); diag('suara_ms', 'ok'); } catch (e) { url = null; diag('suara_ms', 'gagal ' + (e && e.message)); } }
-          for (var kali = 0; kali < 2; kali++) {
-            var ok = false;
-            if (url) ok = await mainFail(url);
-            if (!ok) { diag('peranti', 'guna suara peranti'); await sebutDenganPeranti(p.no, p.bilik); }
-            if (kali === 0) await tunggu(2200);
-          }
+          try { await mainkanSuara(p); } catch (e) { diag('suara', 'ralat ' + (e && e.message)); }
         }
         // Skrin besar kekal sekurang-kurangnya 10 saat walaupun bunyi tak aktif.
         var baki = 10000 - (Date.now() - mula);
@@ -427,7 +517,7 @@ paparanRoute.get('/paparan', async (c) => {
         diag('aktif', 'ctx=' + (audioCtx && audioCtx.state) + ' vis=' + document.visibilityState + ' suaraPeranti=' + suaraSenarai.length);
       });
       document.addEventListener('visibilitychange', function () { diag('vis', document.visibilityState); if (!document.hidden) { kunciSkrin(); kemaskini(); } });
-      diag('muat', 'vis=' + document.visibilityState + ' skrin=' + screen.width + 'x' + screen.height + ' bilik=' + BILIK_N);
+      diag('muat', 'v=' + VERSI + ' vis=' + document.visibilityState + ' skrin=' + screen.width + 'x' + screen.height + ' bilik=' + BILIK_N + ' bahasa=ms');
 
       // ---- Nombor besar: saiz asal digandakan (CSS), kemudian dikecilkan sedikit hanya jika tak muat lebar/tinggi skrin ----
       var padanTunggu = false;
