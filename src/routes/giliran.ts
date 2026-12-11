@@ -10,6 +10,7 @@ import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { semakNamaTelefon } from '../telefon';
 import { pasangAppHtml } from '../pasangapp';
 import { bilikN } from '../bilik';
+import { jam12 } from '../hadir';
 import { selangPanggilan, anggaranMinit, labelAnggaran } from '../anggaran';
 
 export const giliranRoute = new Hono<{ Bindings: Env }>();
@@ -153,9 +154,7 @@ async function scanIc(sisi, inputId, statusId) {
 // dimaklumkan awal supaya faham sebab kemungkinan kelewatan.
 function banerDoktorTiadaHtml(tetapan: { doktor_hadir: boolean; doktor_tiada_sejak: string | null; doktor_dijangka_tiba: string | null }, lang: Lang): string {
   if (tetapan.doktor_hadir) return '';
-  const sejak = tetapan.doktor_tiada_sejak
-    ? new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })
-    : '';
+  const sejak = tetapan.doktor_tiada_sejak ? jam12(tetapan.doktor_tiada_sejak) : '';
   const sasaranIso = tetapan.doktor_dijangka_tiba || '';
   const lblSebentar = t(lang, 'Doktor dijangka tiba sebentar lagi');
   return `
