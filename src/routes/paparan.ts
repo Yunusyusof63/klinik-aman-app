@@ -13,7 +13,7 @@ export const paparanRoute = new Hono<{ Bindings: Env }>();
 function bahasaPaparan(): Lang { return 'bm'; }
 
 // Tanda versi skrin ini — hanya dicatat dalam rekod diagnostik (supaya jelas skrin TV sudah muat versi terbaru atau belum).
-const VERSI_PAPARAN = '2026-12-11-suara-telefon';
+const VERSI_PAPARAN = '2026-12-11-oto-kemas';
 
 type Db = ReturnType<typeof sql>;
 
@@ -72,7 +72,7 @@ function gridBilikHtml(lang: Lang, senarai: Array<{ no: number } | null>): strin
 // (tanpa reload penuh, supaya bunyi/suara tak terputus-putus).
 paparanRoute.get('/paparan/status', async (c) => {
   const s = await ambilStatusPaparan(sql(c.env));
-  return c.json({ ...s, anggaran: labelAnggaran(bahasaPaparan(), s.anggaran_minit) });
+  return c.json({ ...s, anggaran: labelAnggaran(bahasaPaparan(), s.anggaran_minit), versi: VERSI_PAPARAN });
 });
 
 // Semakan bunyi pada skrin TV: halaman hanya menghantar log bila alamat ada ?diag=1.
@@ -211,7 +211,7 @@ paparanRoute.get('/paparan', async (c) => {
       //      selebihnya hanya bila alamat ada ?diag=1. Tiada data pesakit — hanya nombor giliran & maklumat bunyi. ----
       var VERSI = ${JSON.stringify(VERSI_PAPARAN)};
       var DIAG = /[?&]diag=1/.test(location.search);
-      var KUNCI_REKOD = { muat: 1, aktif: 1, umum: 1, suara: 1, main_ok: 1, main_ralat: 1, main_tolak: 1, main_masa: 1, peranti: 1 };
+      var KUNCI_REKOD = { muat: 1, aktif: 1, umum: 1, suara: 1, main_ok: 1, main_ralat: 1, main_tolak: 1, main_masa: 1, peranti: 1, muat_semula: 1 };
       var SESI = Math.random().toString(36).slice(2, 8);
       function diag(e, d) {
         if (!DIAG && !KUNCI_REKOD[e]) return;
@@ -478,9 +478,23 @@ paparanRoute.get('/paparan', async (c) => {
         gridEl.innerHTML = h;
       }
 
+      // Kemas kini automatik: bila versi skrin ini lama berbanding pelayan, muat semula sendiri pada waktu senggang
+      // (bukan semasa panggilan sedang dipaparkan/diumum). Kebenaran bunyi kekal jika skrin pernah disentuh (sama tapak).
+      var versiTerkini = '';
+      function semakVersi(vBaru) {
+        try {
+          if (!vBaru || vBaru === VERSI) return;
+          if (sessionStorage.getItem('kaVersiMuat') === vBaru) return;      // sudah dicuba untuk versi ini: jangan berulang
+          if (panggilEl.style.display === 'flex' || barisan.length || sedangUmum) return;
+          sessionStorage.setItem('kaVersiMuat', vBaru);
+          diag('muat_semula', VERSI + ' -> ' + vBaru);
+          setTimeout(function () { location.reload(); }, 300);
+        } catch (e) {}
+      }
       function kemaskini() {
         fetch('/paparan/status', { cache: 'no-store' }).then(function (r) { if (!r.ok) throw new Error('http'); return r.json(); }).then(function (d) {
           gagalBerturut = 0; putusEl.style.display = 'none';
+          versiTerkini = d.versi || '';   // disemak oleh pemasa berasingan (selepas giliran panggilan dikemas kini)
           noSemasaEl.textContent = d.no_giliran === null ? '-' : d.no_giliran;
           menungguEl.textContent = d.menunggu;
           if (anggaranEl && anggaranNilaiEl) {
@@ -544,7 +558,7 @@ paparanRoute.get('/paparan', async (c) => {
           var t0 = tertunggak.p; tertunggak = null;
           diag('suara', 'main selepas aktif no=' + t0.no);
           mainkanSuara(t0).catch(function () {});
-        } else {
+        } else if (!ev || ev.type !== 'auto') {
           // Bunyi "ting" pendek sebagai ujian: jika anda dengar, speaker & Chrome berfungsi.
           diag('suara', 'ting ujian');
           loceng();
@@ -618,9 +632,12 @@ paparanRoute.get('/paparan', async (c) => {
       padanNombor();
       if (document.fonts && document.fonts.ready) document.fonts.ready.then(padanNombor);
 
+      // Jika skrin ini pernah disentuh (cth. dibuka melalui pautan, atau selepas muat semula automatik), pelayar sudah benarkan bunyi: aktifkan terus.
+      if (navigator.userActivation && navigator.userActivation.hasBeenActive) setTimeout(function () { aktifkanBunyi({ type: 'auto' }); }, 0);
       // Skrin sentiasa dikemas kini walaupun bunyi belum diaktifkan.
       kemaskini();
       setInterval(kemaskini, 2000);
+      setInterval(function () { semakVersi(versiTerkini); }, 2500);
     })();
     </script>
   `;
