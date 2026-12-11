@@ -126,7 +126,9 @@ paparanRoute.get('/paparan', async (c) => {
       .pp-tadi { font-size: 1.95rem; color: var(--muted); margin: 6px 0 0; }
       .pp-tadi b { color: var(--ink); font-size: 2.4rem; margin: 0 8px; }
       #pp-putus { display: none; position: fixed; top: 0; left: 0; right: 0; background: #b3261e; color: #fff; text-align: center; padding: 8px; font-weight: 700; z-index: 70; }
-      #pp-aktif { position: fixed; left: 0; right: 0; bottom: 0; background: #AD7F1C; color: #fff; border: none; padding: 18px; font-size: 1.25rem; font-weight: 700; z-index: 60; border-radius: 0; margin: 0; }
+      #pp-aktif { position: fixed; left: 0; right: 0; bottom: 0; background: #AD7F1C; color: #fff; border: none; padding: 18px; font-size: clamp(1.25rem, 2.6vw, 2.6rem); font-weight: 700; z-index: 60; border-radius: 0; margin: 0; animation: pp-aktif-denyut 1.4s ease-in-out infinite; }
+      @keyframes pp-aktif-denyut { 0%, 100% { filter: none; } 50% { filter: brightness(1.35); } }
+      #pp-senyap { display: none; position: absolute; left: 0; right: 0; bottom: 0; background: #b3261e; color: #fff; padding: 14px 16px; font-size: clamp(1.4rem, 3vw, 3rem); font-weight: 700; }
       #pp-panggil { display: none; position: fixed; inset: 0; background: #0b6b4d; color: #fff; z-index: 65; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; animation: pp-denyut 1s ease-in-out infinite; }
       #pp-panggil .pp-label { font-size: clamp(2.4rem, min(10.5vw, 11vh), 6.75rem); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
       #pp-panggil .pp-besar { font-size: clamp(10rem, 55vw, 30rem); line-height: 1; font-weight: 800; }
@@ -162,6 +164,7 @@ paparanRoute.get('/paparan', async (c) => {
       <div class="pp-besar" id="pp-panggil-no"></div>
       ${banyakBilik ? '<div class="pp-bilik" id="pp-panggil-bilik"></div>' : ''}
       <div class="pp-masuk">${escapeHtml(L.masuk)}</div>
+      <div id="pp-senyap">🔇 Suara belum aktif — sentuh atau klik skrin sekali</div>
     </div>
     <button id="pp-aktif" type="button">${escapeHtml(L.aktif)}</button>
     <script>
@@ -209,6 +212,8 @@ paparanRoute.get('/paparan', async (c) => {
 
       var kunciTerakhir = ${JSON.stringify(kunciAwal)};   // nombor|masa yang sudah diumumkan
       var bunyiAktif = false;
+      var tertunggak = null;   // panggilan terakhir yang diumum ketika bunyi belum aktif (supaya dimainkan sebaik skrin disentuh)
+      var senyapEl = document.getElementById('pp-senyap');
       var audioCtx = null;
       var elSuara = null;           // elemen <audio> dibuka kuncinya oleh sentuhan pertama
       var barisan = [];             // panggilan menunggu giliran diumumkan
@@ -381,6 +386,7 @@ paparanRoute.get('/paparan', async (c) => {
           panggilBilikEl.style.display = bilik ? '' : 'none';
         }
         panggilEl.style.display = hidup ? 'flex' : 'none';
+        if (senyapEl) senyapEl.style.display = (hidup && !bunyiAktif) ? 'block' : 'none';
       }
       // Main suara panggilan: (1) cara telefon pesakit — loceng + suara Melayu digabung, 2 kali;
       // (2) fail suara terus (jika peranti tak dapat nyahkod); (3) suara Melayu pelayan; (4) suara peranti Melayu/Indonesia sahaja.
@@ -424,6 +430,8 @@ paparanRoute.get('/paparan', async (c) => {
         diag('umum', 'no=' + p.no + ' bilik=' + p.bilik + ' bunyi=' + bunyiAktif + ' vis=' + document.visibilityState + ' v=' + VERSI);
         if (bunyiAktif) {
           try { await mainkanSuara(p); } catch (e) { diag('suara', 'ralat ' + (e && e.message)); }
+        } else {
+          tertunggak = { p: p, masa: Date.now() };
         }
         // Skrin besar kekal sekurang-kurangnya 10 saat walaupun bunyi tak aktif.
         var baki = 10000 - (Date.now() - mula);
@@ -499,7 +507,10 @@ paparanRoute.get('/paparan', async (c) => {
         });
       }
 
-      btnAktif.addEventListener('click', function () {
+      function aktifkanBunyi(ev) {
+        if (bunyiAktif) return;
+        // Pastikan ini sentuhan/klik/kekunci sebenar (kekunci seperti Shift sahaja tak dikira oleh pelayar) — jika tidak, tunggu isyarat seterusnya.
+        if (navigator.userActivation && !navigator.userActivation.hasBeenActive) return;
         // Sentuhan ini membuka kunci bunyi, suara & skrin penuh sekali sahaja.
         try { audioCtx = new (window.AudioContext || window.webkitAudioContext)(); if (audioCtx.state === 'suspended') audioCtx.resume(); } catch (e) {}
         try {
@@ -514,8 +525,19 @@ paparanRoute.get('/paparan', async (c) => {
         btnAktif.style.display = 'none';
         padanNombor();
         kunciSkrin();
-        diag('aktif', 'ctx=' + (audioCtx && audioCtx.state) + ' vis=' + document.visibilityState + ' suaraPeranti=' + suaraSenarai.length);
-      });
+        diag('aktif', 'ctx=' + (audioCtx && audioCtx.state) + ' vis=' + document.visibilityState + ' suaraPeranti=' + suaraSenarai.length + ' cetus=' + (ev && ev.type));
+        if (senyapEl) senyapEl.style.display = 'none';
+        ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (n) { document.removeEventListener(n, aktifkanBunyi, true); });
+        // Jika panggilan baru sahaja diumum semasa bunyi belum aktif, mainkan sekarang.
+        if (tertunggak && Date.now() - tertunggak.masa < 30000) {
+          var t0 = tertunggak.p; tertunggak = null;
+          diag('suara', 'main selepas aktif no=' + t0.no);
+          mainkanSuara(t0).catch(function () {});
+        }
+        tertunggak = null;
+      }
+      // Sentuh / klik / tekan mana-mana kekunci pada skrin mana-mana bahagian = aktifkan bunyi (bukan butang kecil sahaja).
+      ['click', 'touchend', 'pointerup', 'keydown'].forEach(function (n) { document.addEventListener(n, aktifkanBunyi, true); });
       document.addEventListener('visibilitychange', function () { diag('vis', document.visibilityState); if (!document.hidden) { kunciSkrin(); kemaskini(); } });
       diag('muat', 'v=' + VERSI + ' vis=' + document.visibilityState + ' skrin=' + screen.width + 'x' + screen.height + ' bilik=' + BILIK_N + ' bahasa=ms');
 
