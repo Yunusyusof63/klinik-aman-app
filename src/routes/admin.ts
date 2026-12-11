@@ -2,7 +2,7 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
-import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, kataLaluanDariTelefon, getCookie, setCookie, clearCookie } from '../auth';
+import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, getCookie, setCookie, clearCookie } from '../auth';
 import { MODUL, IZIN_LALAI, bolehLaluan, bolehModul, bacaIzin, simpanIzin, type Akses } from '../akses';
 import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
 import { TOKEN_MC_SAH } from '../pesanwa';
@@ -183,15 +183,13 @@ function borangLogMasuk(lang: Lang, nama: string, ralat = ''): string {
         <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
         <label>${t(lang, 'Kata Laluan')}</label>
         <input name="kata_laluan" type="password" required />
-        <p class="muted" style="margin:4px 0 10px;">${t(lang, 'Staf: kata laluan ialah no. telefon anda, contoh 012-345 6789.')}</p>
         <button type="submit">${t(lang, 'Log Masuk')}</button>
       </form>
     </div>
   `;
 }
 
-// Sekat meneka kata laluan: kata laluan staf ialah no. telefon (mudah diteka), jadi selepas
-// beberapa cubaan gagal daripada IP yang sama (atau terlalu banyak untuk satu nama staf
+// Sekat meneka kata laluan: selepas beberapa cubaan gagal daripada IP yang sama (atau terlalu banyak untuk satu nama staf
 // daripada mana-mana IP) log masuk ditolak sementara. Kegagalan dikira daripada log aktiviti.
 const HAD_GAGAL_IP = 8;
 const HAD_GAGAL_NAMA = 40;
@@ -977,7 +975,7 @@ adminRoute.get('/admin/staff', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const [staff, doktorAktif] = await Promise.all([
-    db`SELECT s.id, s.nama, s.aktif, s.dicipta_pada, s.doktor_id, s.no_telefon, s.izin, (d.id IS NOT NULL) AS doktor_aktif
+    db`SELECT s.id, s.nama, s.aktif, s.dicipta_pada, s.doktor_id, s.izin, (d.id IS NOT NULL) AS doktor_aktif
        FROM admin_staff s LEFT JOIN doktor d ON d.id = s.doktor_id AND d.aktif = true ORDER BY s.dicipta_pada DESC`,
     db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`,
   ]);
@@ -1005,13 +1003,6 @@ adminRoute.get('/admin/staff', async (c) => {
       </span>
     </div>
     <div class="row">
-      <form method="post" action="/admin/staff/${r.id}/telefon" style="display:flex;gap:8px;align-items:center;width:100%;flex-wrap:wrap;">
-        <span class="muted" style="white-space:nowrap;">${t(lang, 'No. telefon (kata laluan):')}</span>
-        <input name="no_telefon" type="tel" inputmode="tel" autocomplete="off" value="${escapeHtml(String(r.no_telefon || ''))}" placeholder="012-345 6789" required style="flex:1;min-width:140px;margin:0;" />
-        <button type="submit">${t(lang, 'Simpan')}</button>
-      </form>
-    </div>
-    <div class="row">
       <form method="post" action="/admin/staff/${r.id}/doktor" style="display:flex;gap:8px;align-items:center;width:100%;">
         <span class="muted" style="white-space:nowrap;">${t(lang, 'Akaun doktor:')}</span>
         <select name="doktor_id" onchange="this.form.submit()" style="flex:1;margin:0;">${pilihanDoktorStaf(r.doktor_id)}</select>
@@ -1026,9 +1017,9 @@ adminRoute.get('/admin/staff', async (c) => {
         <button type="submit">${t(lang, 'Simpan Akses')}</button>
       </form>`}
     <details style="margin-top:10px;">
-      <summary class="muted">${t(lang, 'Guna kata laluan lain (bukan no. telefon)')}</summary>
+      <summary class="muted">${t(lang, 'Tukar kata laluan')}</summary>
       <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;margin-top:8px;">
-        <input name="kata_laluan_baru" type="password" placeholder="${t(lang, 'Kata laluan baru')}" required style="flex:1;" />
+        <input name="kata_laluan_baru" type="password" autocomplete="new-password" minlength="6" placeholder="${t(lang, 'Kata laluan baru')}" required style="flex:1;" />
         <button type="submit">${t(lang, 'Set Semula Kata Laluan')}</button>
       </form>
     </details>
@@ -1044,12 +1035,12 @@ adminRoute.get('/admin/staff', async (c) => {
       ${tambah ? `<p style="color:var(--brand);">${t(lang, 'Akaun staff berjaya ditambah.')}</p>` : ''}
       ${simpan === '1' ? `<p style="color:var(--brand);">${t(lang, 'Perubahan disimpan.')}</p>` : ''}
       ${ralat === 'wujud' ? `<p style="color:var(--danger);">${t(lang, 'Nama staff tu dah wujud. Guna nama lain.')}</p>` : ''}
-      ${ralat === 'telefon' ? `<p style="color:var(--danger);">${t(lang, 'No. telefon tidak sah. Guna no. telefon bimbit, contoh 012-345 6789.')}</p>` : ''}
+      ${ralat === 'pendek' ? `<p style="color:var(--danger);">${t(lang, 'Kata laluan mesti sekurang-kurangnya 6 aksara.')}</p>` : ''}
       <form method="post" action="/admin/staff">
         <label>${t(lang, 'Nama Staff')}</label>
         <input name="nama" autocomplete="off" required />
-        <label>${t(lang, 'No. Telefon (juga kata laluan log masuk)')}</label>
-        <input name="no_telefon" type="tel" inputmode="tel" autocomplete="off" placeholder="012-345 6789" required />
+        <label>${t(lang, 'Kata Laluan (sekurang-kurangnya 6 aksara)')}</label>
+        <input name="kata_laluan" type="password" autocomplete="new-password" minlength="6" required />
         ${doktorAktif.length ? `<label>${t(lang, 'Akaun doktor (pilihan)')}</label>
         <select name="doktor_id">${pilihanDoktorStaf(null)}</select>
         <p class="muted" style="margin-top:4px;">${t(lang, 'Jika akaun ini milik seorang doktor, pilih doktor itu. Bila akaun ini tekan Panggil, doktor itu direkodkan sebagai yang memanggil dan dipilih sendiri pada borang bayaran dan cuti sakit. Akaun doktor boleh melihat semua bahagian.')}</p>` : ''}
@@ -1072,9 +1063,8 @@ adminRoute.post('/admin/staff', async (c) => {
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
   if (!nama) return c.redirect('/admin/staff');
-  const noTelefon = String(form.get('no_telefon') || '').trim();
-  const kataLaluan = kataLaluanDariTelefon(noTelefon);
-  if (!kataLaluan) return c.redirect('/admin/staff?ralat=telefon');
+  const kataLaluan = String(form.get('kata_laluan') || '');
+  if (kataLaluan.length < 6) return c.redirect('/admin/staff?ralat=pendek');
   // Log masuk tak sensitif huruf besar/kecil, jadi nama mesti unik tanpa mengira huruf.
   const ada = await db`SELECT 1 FROM admin_staff WHERE lower(nama) = lower(${nama}) LIMIT 1`;
   if (ada.length) return c.redirect('/admin/staff?ralat=wujud');
@@ -1084,7 +1074,7 @@ adminRoute.post('/admin/staff', async (c) => {
     const doktorMentah = String(form.get('doktor_id') || '').trim();
     const doktorId = /^\d{1,9}$/.test(doktorMentah) ? parseInt(doktorMentah, 10) : null;
     // Pautan doktor hanya diterima jika doktor itu wujud dan aktif.
-    await db`INSERT INTO admin_staff (nama, kata_laluan_hash, doktor_id, no_telefon, izin) VALUES (${nama}, ${hash}, (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true), ${noTelefon.slice(0, 40)}, ${izin})`;
+    await db`INSERT INTO admin_staff (nama, kata_laluan_hash, doktor_id, izin) VALUES (${nama}, ${hash}, (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true), ${izin})`;
   } catch (e) {
     return c.redirect('/admin/staff?ralat=wujud');
   }
@@ -1121,17 +1111,6 @@ adminRoute.post('/admin/staff/:id/padam', async (c) => {
   return c.redirect('/admin/staff');
 });
 
-adminRoute.post('/admin/staff/:id/telefon', async (c) => {
-  const db = sql(c.env);
-  const form = await c.req.formData();
-  const noTelefon = String(form.get('no_telefon') || '').trim();
-  const kataLaluan = kataLaluanDariTelefon(noTelefon);
-  if (!kataLaluan) return c.redirect('/admin/staff?ralat=telefon');
-  const hash = await hashPassword(kataLaluan);
-  await db`UPDATE admin_staff SET no_telefon = ${noTelefon.slice(0, 40)}, kata_laluan_hash = ${hash} WHERE id = ${c.req.param('id')}`;
-  return c.redirect('/admin/staff?simpan=1');
-});
-
 adminRoute.post('/admin/staff/:id/akses', async (c) => {
   const db = sql(c.env);
   const form = await c.req.formData();
@@ -1144,10 +1123,12 @@ adminRoute.post('/admin/staff/:id/reset', async (c) => {
   const db = sql(c.env);
   const form = await c.req.formData();
   const kataLaluanBaru = String(form.get('kata_laluan_baru') || '');
-  if (!kataLaluanBaru) return c.redirect('/admin/staff');
+  if (kataLaluanBaru.length < 6) return c.redirect('/admin/staff?ralat=pendek');
   const hash = await hashPassword(kataLaluanBaru);
   await db`UPDATE admin_staff SET kata_laluan_hash = ${hash} WHERE id = ${c.req.param('id')}`;
-  return c.redirect('/admin/staff');
+  // Kata laluan baharu berkuat kuasa serta-merta: sesi lama staf itu ditamatkan.
+  await db`DELETE FROM admin_sesi WHERE staff_id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff?simpan=1');
 });
 
 // Akaun Klinik — ringkasan untung rugi syarikat. Pendapatan dikira automatik
@@ -3313,7 +3294,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
     <h1>${t(lang, 'Tetapan Klinik')}</h1>
     <div class="card">
       <h2 style="margin-top:0;">${t(lang, 'Akses Staf dan Doktor')}</h2>
-      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Admin utama dan doktor boleh melihat semua bahagian. Staf hanya dibenarkan bahagian yang anda pilih. Kata laluan staf ialah no. telefon mereka.')}</p>
+      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Admin utama dan doktor boleh melihat semua bahagian. Staf hanya dibenarkan bahagian yang anda pilih. Anda menetapkan kata laluan setiap staf.')}</p>
       <a class="btn btn-secondary" href="/admin/staff">${t(lang, 'Urus Staf dan Akses')}</a>
     </div>
     <div class="card">

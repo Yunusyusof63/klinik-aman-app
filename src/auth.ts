@@ -1,7 +1,6 @@
 import type { Context } from 'hono';
 import { sql } from './db';
 import type { Env } from './db';
-import { nomborWaSah } from './telefon';
 import { TIADA_AKSES, bacaIzin } from './akses';
 import type { Akses } from './akses';
 
@@ -44,32 +43,18 @@ export async function hashPassword(password: string): Promise<string> {
   return `${saltHex}:${hashHex}`;
 }
 
-// Kata laluan staf = no. telefon bimbit mereka. Bentuk piawai: digit sahaja dalam
-// format tempatan (012-345 6789, +6012 345 6789 dan 60123456789 semuanya menjadi
-// 0123456789). Pulang null jika bukan no. telefon bimbit yang sah.
-export function kataLaluanDariTelefon(tel: unknown): string | null {
-  const w = nomborWaSah(tel);
-  if (!w) return null;
-  return w.startsWith('60') ? '0' + w.slice(2) : w;
-}
-
 // Akaun staff/admin tambahan (selain akaun utama admin_klinik). Login guna
 // nama + kata laluan; hanya staff yang 'aktif' dibenarkan log masuk. Nama tidak
 // sensitif huruf besar/kecil (papan kekunci telefon sering menjadikan huruf pertama
-// besar). Kata laluan diterima seperti ditaip; jika ia kelihatan seperti no. telefon,
-// bentuk piawainya turut dicuba supaya 012-345 6789 dan 0123456789 sama sahaja.
+// besar); kata laluan tetap sensitif huruf.
 export async function verifyStaffPassword(env: Env, nama: string, password: string): Promise<{ id: number; nama: string } | null> {
   const db = sql(env);
   const rows = await db`SELECT id, nama, kata_laluan_hash FROM admin_staff WHERE lower(nama) = lower(${nama}) AND aktif = true ORDER BY (nama = ${nama}) DESC LIMIT 1`;
   if (rows.length === 0) return null;
   const [saltHex, hashHex] = (rows[0].kata_laluan_hash as string).split(':');
-  const calon = [password];
-  const bentukTelefon = /^[+\d\s\-().]+$/.test(password) ? kataLaluanDariTelefon(password) : null;
-  if (bentukTelefon && bentukTelefon !== password) calon.push(bentukTelefon);
-  for (const c of calon) {
-    if ((await pbkdf2Hex(c, saltHex)) === hashHex) return { id: rows[0].id as number, nama: rows[0].nama as string };
-  }
-  return null;
+  const computed = await pbkdf2Hex(password, saltHex);
+  if (computed !== hashHex) return null;
+  return { id: rows[0].id as number, nama: rows[0].nama as string };
 }
 
 export async function createSession(env: Env, staffId?: number): Promise<string> {
