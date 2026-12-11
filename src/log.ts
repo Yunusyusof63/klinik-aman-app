@@ -47,6 +47,8 @@ export const LABEL_TINDAKAN: Array<[RegExp, string]> = [
   [/^\/admin\/staff\/(\d+)\/doktor$/, 'Pautan akaun doktor staf diubah'],
   [/^\/admin\/staff\/(\d+)\/padam$/, 'Akaun staf dipadam'],
   [/^\/admin\/staff\/(\d+)\/reset$/, 'Kata laluan staf ditukar'],
+  [/^\/admin\/staff\/(\d+)\/telefon$/, 'No. telefon / kata laluan staf ditukar'],
+  [/^\/admin\/staff\/(\d+)\/akses$/, 'Akses bahagian staf diubah'],
   [/^\/admin\/doktor$/, 'Doktor ditambah'],
   [/^\/admin\/doktor\/(\d+)\/nyahaktif$/, 'Doktor dinyahaktifkan'],
   [/^\/admin\/doktor\/(\d+)\/aktifkan$/, 'Doktor diaktifkan'],

@@ -1,6 +1,9 @@
 import type { Context } from 'hono';
 import { sql } from './db';
 import type { Env } from './db';
+import { nomborWaSah } from './telefon';
+import { TIADA_AKSES, bacaIzin } from './akses';
+import type { Akses } from './akses';
 
 function hexToBytes(hex: string): Uint8Array {
   const bytes = new Uint8Array(hex.length / 2);
@@ -41,16 +44,32 @@ export async function hashPassword(password: string): Promise<string> {
   return `${saltHex}:${hashHex}`;
 }
 
+// Kata laluan staf = no. telefon bimbit mereka. Bentuk piawai: digit sahaja dalam
+// format tempatan (012-345 6789, +6012 345 6789 dan 60123456789 semuanya menjadi
+// 0123456789). Pulang null jika bukan no. telefon bimbit yang sah.
+export function kataLaluanDariTelefon(tel: unknown): string | null {
+  const w = nomborWaSah(tel);
+  if (!w) return null;
+  return w.startsWith('60') ? '0' + w.slice(2) : w;
+}
+
 // Akaun staff/admin tambahan (selain akaun utama admin_klinik). Login guna
-// nama + kata laluan; hanya staff yang 'aktif' dibenarkan log masuk.
+// nama + kata laluan; hanya staff yang 'aktif' dibenarkan log masuk. Nama tidak
+// sensitif huruf besar/kecil (papan kekunci telefon sering menjadikan huruf pertama
+// besar). Kata laluan diterima seperti ditaip; jika ia kelihatan seperti no. telefon,
+// bentuk piawainya turut dicuba supaya 012-345 6789 dan 0123456789 sama sahaja.
 export async function verifyStaffPassword(env: Env, nama: string, password: string): Promise<{ id: number; nama: string } | null> {
   const db = sql(env);
-  const rows = await db`SELECT id, nama, kata_laluan_hash FROM admin_staff WHERE nama = ${nama} AND aktif = true`;
+  const rows = await db`SELECT id, nama, kata_laluan_hash FROM admin_staff WHERE lower(nama) = lower(${nama}) AND aktif = true ORDER BY (nama = ${nama}) DESC LIMIT 1`;
   if (rows.length === 0) return null;
   const [saltHex, hashHex] = (rows[0].kata_laluan_hash as string).split(':');
-  const computed = await pbkdf2Hex(password, saltHex);
-  if (computed !== hashHex) return null;
-  return { id: rows[0].id as number, nama: rows[0].nama as string };
+  const calon = [password];
+  const bentukTelefon = /^[+\d\s\-().]+$/.test(password) ? kataLaluanDariTelefon(password) : null;
+  if (bentukTelefon && bentukTelefon !== password) calon.push(bentukTelefon);
+  for (const c of calon) {
+    if ((await pbkdf2Hex(c, saltHex)) === hashHex) return { id: rows[0].id as number, nama: rows[0].nama as string };
+  }
+  return null;
 }
 
 export async function createSession(env: Env, staffId?: number): Promise<string> {
@@ -80,6 +99,27 @@ export async function isOwnerSession(env: Env, token: string | undefined): Promi
   const rows = await db`SELECT staff_id FROM admin_sesi WHERE token = ${token} AND dicipta_pada > now() - interval '30 days'`;
   if (rows.length === 0) return false;
   return rows[0].staff_id === null;
+}
+
+// Satu pertanyaan sahaja: sesi sah + peranan + bahagian yang dibenarkan. Sesi staf
+// yang akaunnya sudah dinyahaktifkan atau dipadam dianggap tidak sah (sebelum ini
+// staf yang dinyahaktifkan kekal log masuk sehingga sesi tamat 30 hari).
+export async function ambilAkses(env: Env, token: string | undefined): Promise<Akses> {
+  if (!token) return TIADA_AKSES;
+  const db = sql(env);
+  const rows = await db`SELECT s.staff_id, st.nama, st.aktif, st.izin, (d.id IS NOT NULL) AS doktor
+    FROM admin_sesi s
+    LEFT JOIN admin_staff st ON st.id = s.staff_id
+    LEFT JOIN doktor d ON d.id = st.doktor_id AND d.aktif = true
+    WHERE s.token = ${token} AND s.dicipta_pada > now() - interval '30 days'`;
+  if (rows.length === 0) return TIADA_AKSES;
+  const r: any = rows[0];
+  if (r.staff_id === null || r.staff_id === undefined) {
+    return { sah: true, pemilik: true, doktor: false, penuh: true, izin: [], staffId: null, nama: 'Admin Utama' };
+  }
+  if (r.nama === null || r.nama === undefined || r.aktif !== true) return TIADA_AKSES;
+  const doktor = r.doktor === true;
+  return { sah: true, pemilik: false, doktor, penuh: doktor, izin: bacaIzin(r.izin), staffId: Number(r.staff_id), nama: String(r.nama) };
 }
 
 export function getCookie(c: Context, name: string): string | undefined {

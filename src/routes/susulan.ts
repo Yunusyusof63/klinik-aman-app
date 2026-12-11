@@ -5,6 +5,7 @@ import { page, escapeHtml } from '../layout';
 import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
 import { nomborWaSah, formatNoPapar } from '../telefon';
 import { muatWaDihantar, kelasWa, atrWa, waTandaSnippet } from '../watanda';
+import { bolehModul } from '../akses';
 import { hariIniMy, tambahHari, fmtTarikhTemujanji, TARIKH_SAH } from '../temujanji';
 
 // Susulan rawatan: doktor/staf tetapkan "tarikh susulan" pada rekod perubatan; halaman
@@ -83,7 +84,7 @@ export function pasangRouteSusulan(route: Hono<{ Bindings: Env }>) {
       return `<div class="card" style="padding:14px;">
         <div><b>${escapeHtml(String(r.nama))}</b> <span class="muted">· ${escapeHtml(fmtTarikhTemujanji(lang, tarikh))}</span></div>
         <div class="muted" style="margin-top:4px;">${escapeHtml(noWa ? formatNoPapar(noWa) : String(r.no_telefon || ''))}</div>
-        <div class="actions">${butang}<a class="btn btn-secondary" href="/admin/rekod/${Number(r.giliran_id)}">${t(lang, 'Rekod')}</a></div>
+        <div class="actions">${butang}${bolehModul((c as any).get('akses'), 'rekod') ? `<a class="btn btn-secondary" href="/admin/rekod/${Number(r.giliran_id)}">${t(lang, 'Rekod')}</a>` : ''}</div>
       </div>`;
     };
     const bahagian = (tajuk: string, senarai: any[], kosong: string) =>

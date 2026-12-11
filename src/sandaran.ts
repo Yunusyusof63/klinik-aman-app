@@ -9,7 +9,7 @@ export const JADUAL_DIKECUALI = new Set([
 ]);
 
 // Lajur rahsia yang dibuang walaupun jadualnya dimasukkan.
-export const LAJUR_RAHSIA_TEPAT = new Set(['pesakit_giliran.notif_token', 'pesakit_profil.token', 'supplier.token']);
+export const LAJUR_RAHSIA_TEPAT = new Set(['pesakit_giliran.notif_token', 'pesakit_profil.token', 'supplier.token', 'admin_staff.no_telefon']);
 const LAJUR_RAHSIA_POLA = /hash|rahsia|bot_token|private|^auth$|^p256dh$|^endpoint$/i;
 
 export function lajurRahsia(jadual: string, lajur: string): boolean {

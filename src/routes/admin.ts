@@ -2,7 +2,8 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
-import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, isValidSession, isOwnerSession, getCookie, setCookie, clearCookie } from '../auth';
+import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, kataLaluanDariTelefon, getCookie, setCookie, clearCookie } from '../auth';
+import { MODUL, IZIN_LALAI, bolehLaluan, bolehModul, bacaIzin, simpanIzin, type Akses } from '../akses';
 import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
 import { TOKEN_MC_SAH } from '../pesanwa';
 import { ocrPerbelanjaan } from '../ocr';
@@ -134,46 +135,84 @@ function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: number): num
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
+function halamanTiadaAkses(c: any, mesej: string) {
+  c.set('disekat', true);
+  const lang = getLang(c);
+  return c.html(page({ title: t(lang, 'Tiada Akses'), appName: 'Klinik', body: `<p style="text-align:center;">${t(lang, mesej)}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }), 403);
+}
+
+// Akses semasa (sesi + peranan + bahagian dibenarkan) — dibaca sekali setiap permintaan.
+async function dapatAkses(c: any): Promise<Akses> {
+  const ada = c.get('akses') as Akses | undefined;
+  if (ada) return ada;
+  const akses = await ambilAkses(c.env, getCookie(c, 'admin_sesi'));
+  c.set('akses', akses);
+  return akses;
+}
+
 async function requireAuth(c: any, next: any) {
   // '/admin' dan '/admin/*' kedua-duanya padan dengan laluan /admin — jangan
   // semak sesi dua kali (setiap semakan = satu perjalanan ke pangkalan data).
   if (c.get('authOk')) return next();
-  const token = getCookie(c, 'admin_sesi');
-  const ok = await isValidSession(c.env, token);
-  if (!ok) return c.redirect('/admin/login');
+  const akses = await dapatAkses(c);
+  if (!akses.sah) return c.redirect('/admin/login');
   c.set('authOk', true);
+  // Staf biasa hanya boleh masuk bahagian yang dibenarkan admin.
+  if (!bolehLaluan(akses, c.req.path)) {
+    return halamanTiadaAkses(c, 'Anda tidak mempunyai akses ke bahagian ini. Minta admin atau doktor memberi akses.');
+  }
   await next();
 }
 
-// Panel urus staff hanya untuk akaun utama (bukan akaun staff), supaya staff
-// tak boleh beri diri sendiri atau orang lain akses lebih.
+// Halaman pentadbiran (Staff, Tetapan, Laporan Kewangan, Panel, Log, Sandaran...) untuk
+// akaun utama dan akaun doktor sahaja, supaya staf biasa tak boleh beri diri sendiri
+// atau orang lain akses lebih.
 async function requireOwner(c: any, next: any) {
-  const token = getCookie(c, 'admin_sesi');
-  const ok = await isOwnerSession(c.env, token);
-  if (!ok) {
-    c.set('disekat', true);
-    const lang = getLang(c);
-    return c.html(page({ title: t(lang, 'Tiada Akses'), appName: 'Klinik', body: `<p style="text-align:center;">${t(lang, 'Hanya admin utama boleh akses panel ini.')}</p><p class="top-link" style="text-align:center;"><a href="/admin">${t(lang, 'Kembali')}</a></p>`, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
-  }
+  const akses = await dapatAkses(c);
+  if (!akses.penuh) return halamanTiadaAkses(c, 'Hanya admin utama atau doktor boleh akses panel ini.');
   await next();
+}
+
+function borangLogMasuk(lang: Lang, nama: string, ralat = ''): string {
+  return `
+    <h1>${t(lang, 'Log Masuk Admin')}</h1>
+    <div class="card">
+      ${ralat ? `<p style="color:var(--danger);">${t(lang, ralat)}</p>` : ''}
+      <form method="post" action="/admin/login">
+        <label>${t(lang, 'Nama Staff (kosongkan jika admin utama)')}</label>
+        <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
+        <label>${t(lang, 'Kata Laluan')}</label>
+        <input name="kata_laluan" type="password" required />
+        <p class="muted" style="margin:4px 0 10px;">${t(lang, 'Staf: kata laluan ialah no. telefon anda, contoh 012-345 6789.')}</p>
+        <button type="submit">${t(lang, 'Log Masuk')}</button>
+      </form>
+    </div>
+  `;
+}
+
+// Sekat meneka kata laluan: kata laluan staf ialah no. telefon (mudah diteka), jadi selepas
+// beberapa cubaan gagal daripada IP yang sama (atau terlalu banyak untuk satu nama staf
+// daripada mana-mana IP) log masuk ditolak sementara. Kegagalan dikira daripada log aktiviti.
+const HAD_GAGAL_IP = 8;
+const HAD_GAGAL_NAMA = 40;
+async function terkunciLogMasuk(c: any, nama: string): Promise<boolean> {
+  try {
+    const pelaku = nama || NAMA_ADMIN_UTAMA;
+    const ip = 'IP ' + String(c.req.header('cf-connecting-ip') || '?').slice(0, 45);
+    const r = await sql(c.env)`SELECT COUNT(*) FILTER (WHERE butiran = ${ip})::int AS ip_ini, COUNT(*)::int AS semua
+      FROM log_aktiviti WHERE tindakan = ${TINDAKAN_LOG_GAGAL} AND lower(pelaku) = lower(${pelaku}) AND masa > now() - interval '15 minutes'`;
+    const ipIni = Number((r[0] as any)?.ip_ini ?? 0);
+    const semua = Number((r[0] as any)?.semua ?? 0);
+    return ipIni >= HAD_GAGAL_IP || (!!nama && semua >= HAD_GAGAL_NAMA);
+  } catch {
+    return false;
+  }
 }
 
 adminRoute.get('/admin/login', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
-  const body = `
-    <h1>${t(lang, 'Log Masuk Admin')}</h1>
-    <div class="card">
-      <form method="post" action="/admin/login">
-        <label>${t(lang, 'Nama Staff (kosongkan jika admin utama)')}</label>
-        <input name="nama" autocomplete="off" />
-        <label>${t(lang, 'Kata Laluan')}</label>
-        <input name="kata_laluan" type="password" required />
-        <button type="submit">${t(lang, 'Log Masuk')}</button>
-      </form>
-    </div>
-  `;
-  return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: borangLogMasuk(lang, ''), lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
 
 adminRoute.post('/admin/login', async (c) => {
@@ -182,6 +221,11 @@ adminRoute.post('/admin/login', async (c) => {
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
   const kataLaluan = String(form.get('kata_laluan') || '');
+  const paparLogMasuk = (ralat: string, status = 200) => c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: borangLogMasuk(lang, nama, ralat), lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }), status as any);
+
+  if (await terkunciLogMasuk(c, nama)) {
+    return paparLogMasuk('Terlalu banyak cubaan log masuk yang gagal. Sila cuba lagi selepas 15 minit.', 429);
+  }
 
   let token: string | null = null;
   if (nama) {
@@ -194,20 +238,7 @@ adminRoute.post('/admin/login', async (c) => {
 
   if (!token) {
     await catatBelakang(c, nama || NAMA_ADMIN_UTAMA, TINDAKAN_LOG_GAGAL, 'IP ' + String(c.req.header('cf-connecting-ip') || '?').slice(0, 45));
-    const body = `
-      <h1>${t(lang, 'Log Masuk Admin')}</h1>
-      <div class="card">
-        <p style="color:var(--danger);">${t(lang, 'Nama / kata laluan salah. Sila cuba lagi.')}</p>
-        <form method="post" action="/admin/login">
-          <label>${t(lang, 'Nama Staff (kosongkan jika admin utama)')}</label>
-          <input name="nama" autocomplete="off" value="${escapeHtml(nama)}" />
-          <label>${t(lang, 'Kata Laluan')}</label>
-          <input name="kata_laluan" type="password" required />
-          <button type="submit">${t(lang, 'Log Masuk')}</button>
-        </form>
-      </div>
-    `;
-    return c.html(page({ title: t(lang, 'Log Masuk Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+    return paparLogMasuk('Nama / kata laluan salah. Sila cuba lagi.');
   }
   await catatBelakang(c, nama || NAMA_ADMIN_UTAMA, 'Log masuk');
   c.header('Set-Cookie', setCookie('admin_sesi', token));
@@ -246,6 +277,8 @@ adminRoute.use('/admin/*', catatTindakanAdmin);
 adminRoute.get('/admin', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
+  const akses = await dapatAkses(c);
+  const boleh = (kunci: Parameters<typeof bolehModul>[1]) => bolehModul(akses, kunci);
   // Pangkalan data jauh dari Worker (rangkaian merentas lautan), jadi setiap
   // pertanyaan berasingan = satu perjalanan pergi-balik yang lambat. Semua
   // pertanyaan papan pemuka dihantar SEKALIGUS (satu transaksi baca-sahaja) dan
@@ -406,8 +439,8 @@ adminRoute.get('/admin', async (c) => {
     <div class="actions">
       <form method="post" action="/admin/selesai/${r.id}"><button type="submit">${t(lang, 'Tandakan Selesai')}</button></form>
       <form method="post" action="/admin/tunda/${r.id}" onsubmit="return confirm(${escapeHtml(JSON.stringify(t(lang, 'Tunda ')))} + ${escapeHtml(JSON.stringify(r.nama))} + ${escapeHtml(JSON.stringify(t(lang, '? Dia akan dimasukkan semula ke hujung senarai menunggu.')))});"><button type="submit" class="btn-secondary">${t(lang, 'Tunda (Belum Sampai)')}</button></form>
-      <a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Bayaran / Resit / Cuti Sakit')}</a>
-      <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${t(lang, 'Rekod Perubatan')}</a>
+      ${boleh('bayaran') ? `<a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Bayaran / Resit / Cuti Sakit')}</a>` : ''}
+      ${boleh('rekod') ? `<a class="btn btn-secondary" href="/admin/rekod/${r.id}">${t(lang, 'Rekod Perubatan')}</a>` : ''}
     </div>
   `;
   const sedangKosong = `<p class="muted" style="text-align:center;padding:20px 0;margin:0;">${t(lang, 'Tiada pesakit sedang dilayan.')}</p>`;
@@ -469,19 +502,19 @@ adminRoute.get('/admin', async (c) => {
       <summary>&#9776; ${t(lang, 'Menu Penuh')}</summary>
       <div class="nav-menu-list">
         <a href="/admin/logout"><span class="nav-ikon">${ikonNav.keluar}</span>${t(lang, 'Log keluar')}</a>
-        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>` : ''}
+        ${akses.penuh ? `<a href="/admin/tetapan"><span class="nav-ikon">${ikonNav.tetapan}</span>${t(lang, 'Tetapan Klinik')}</a>` : ''}
         <a href="/paparan"><span class="nav-ikon">${ikonNav.paparan}</span>${t(lang, 'Paparan')}</a>
-        <a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>
-        <a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>
-        ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/log"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Log Aktiviti')}</a><a href="/admin/sandaran"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Sandaran Data')}</a><a href="/admin/panel"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Panel / Syarikat')}</a>` : ''}
+        ${akses.penuh ? `<a href="/admin/akaun"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Laporan Kewangan')}</a>` : ''}
+        ${akses.penuh ? `<a href="/admin/staff"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Staff')}</a>` : ''}
+        ${akses.penuh ? `<a href="/admin/log"><span class="nav-ikon">${ikonNav.staff}</span>${t(lang, 'Log Aktiviti')}</a><a href="/admin/sandaran"><span class="nav-ikon">${ikonNav.akaun}</span>${t(lang, 'Sandaran Data')}</a><a href="/admin/panel"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Panel / Syarikat')}</a>` : ''}
         <a href="/admin/kehadiran"><span class="nav-ikon">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
-        <a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>
-        <a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>${t(lang, 'Doktor')}</a>
-        <a href="/admin/ubat"><span class="nav-ikon">${ikonNav.ubat}</span>${t(lang, 'Stok Ubat')}</a>
-        <a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>${t(lang, 'Bekalan Ubat (Resit Pembekal)')}</a>
-        <a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>${t(lang, 'Pembekal')}</a>
-        <a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Rekod Perubatan')}</a>
-        <a href="/admin/susulan"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Susulan Pesakit')}</a>
+        ${boleh('pesakit') ? `<a href="/admin/pelanggan"><span class="nav-ikon">${ikonNav.pelanggan}</span>${t(lang, 'Senarai Pelanggan')}</a>` : ''}
+        ${akses.penuh ? `<a href="/admin/doktor"><span class="nav-ikon">${ikonNav.doktor}</span>${t(lang, 'Doktor')}</a>` : ''}
+        ${boleh('ubat') ? `<a href="/admin/ubat"><span class="nav-ikon">${ikonNav.ubat}</span>${t(lang, 'Stok Ubat')}</a>` : ''}
+        ${boleh('pembekal') ? `<a href="/admin/pembekalan"><span class="nav-ikon">${ikonNav.bekalan}</span>${t(lang, 'Bekalan Ubat (Resit Pembekal)')}</a>` : ''}
+        ${boleh('pembekal') ? `<a href="/admin/supplier"><span class="nav-ikon">${ikonNav.pembekal}</span>${t(lang, 'Pembekal')}</a>` : ''}
+        ${boleh('rekod') ? `<a href="/admin/rekod"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Rekod Perubatan')}</a>` : ''}
+        ${boleh('susulan') ? `<a href="/admin/susulan"><span class="nav-ikon">${ikonNav.rekod}</span>${t(lang, 'Susulan Pesakit')}</a>` : ''}
       </div>
     </details>
 
@@ -552,14 +585,14 @@ adminRoute.get('/admin', async (c) => {
 
     <h2>${t(lang, 'Menu Pengurusan')}</h2>
     <div class="menu2-grid">
-      <a class="menu2-item" href="/admin/pelanggan"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.pelanggan}</span>${t(lang, 'Pesakit')}</a>
+      ${boleh('pesakit') ? `<a class="menu2-item" href="/admin/pelanggan"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.pelanggan}</span>${t(lang, 'Pesakit')}</a>` : ''}
       <a class="menu2-item" href="/giliran"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.daftar}</span>${t(lang, 'Pendaftaran')}</a>
       <a class="menu2-item" href="/paparan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.paparan}</span>${t(lang, 'Giliran')}</a>
-      <a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>${t(lang, 'Rekod Rawatan')}</a>
-      <a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>
-      <a class="menu2-item" href="/admin/temujanji"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}${temujanjiHariIni > 0 ? `<span class="soon" style="color:var(--brand);font-weight:700;">${temujanjiHariIni} ${t(lang, 'hari ini')}</span>` : ''}</span></a>
-      <a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>
-      <a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan Kewangan')}</a>
+      ${boleh('rekod') ? `<a class="menu2-item" href="/admin/rekod"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.rekod}</span>${t(lang, 'Rekod Rawatan')}</a>` : ''}
+      ${akses.penuh ? `<a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>` : ''}
+      ${boleh('temujanji') ? `<a class="menu2-item" href="/admin/temujanji"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}${temujanjiHariIni > 0 ? `<span class="soon" style="color:var(--brand);font-weight:700;">${temujanjiHariIni} ${t(lang, 'hari ini')}</span>` : ''}</span></a>` : ''}
+      ${boleh('ubat') ? `<a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>` : ''}
+      ${akses.penuh ? `<a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan Kewangan')}</a>` : ''}
     </div>
 
     <div class="card" id="senarai-menunggu">
@@ -591,10 +624,10 @@ ${banyakBilik ? "      try { if (location.search.indexOf('ralat=') !== -1) histo
     </script>
     <nav class="bottom-nav2">
       <a href="/admin" class="active">${ikon2.rumah}${t(lang, 'Utama')}</a>
-      <a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>
+      ${boleh('pesakit') ? `<a href="/admin/pelanggan">${ikonNav.pelanggan}${t(lang, 'Pesakit')}</a>` : ''}
       <a href="/paparan">${ikonNav.paparan}${t(lang, 'Giliran')}</a>
-      <a href="/admin/akaun">${ikon2.carta}${t(lang, 'Kewangan')}</a>
-      ${rekodKehadiranSaya?.pemilik === true ? `<a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>` : `<a href="/admin/kehadiran/saya">${ikon2.profil}${t(lang, 'Kehadiran')}</a>`}
+      ${akses.penuh ? `<a href="/admin/akaun">${ikon2.carta}${t(lang, 'Kewangan')}</a>` : ''}
+      ${akses.penuh ? `<a href="/admin/tetapan">${ikon2.profil}${t(lang, 'Profil')}</a>` : `<a href="/admin/kehadiran/saya">${ikon2.profil}${t(lang, 'Kehadiran')}</a>`}
     </nav>
   `;
   return c.html(page({ title: t(lang, 'Admin'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body: body + skripUkurSaiz(), refresh: 20, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
@@ -903,8 +936,8 @@ adminRoute.get('/admin/pelanggan/:id', async (c) => {
       </span>
       <span>
         <span class="badge badge-${r.status}">${statusLabel[r.status] || r.status}</span>
-        <a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? t(lang, 'Lihat/Edit Rekod') : t(lang, 'Tambah Rekod')}</a>
-        <a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Resit / Sijil')}</a>
+        ${bolehModul((c as any).get('akses'), 'rekod') ? `<a class="btn btn-secondary" href="/admin/rekod/${r.id}">${r.diagnosis ? t(lang, 'Lihat/Edit Rekod') : t(lang, 'Tambah Rekod')}</a>` : ''}
+        ${bolehModul((c as any).get('akses'), 'bayaran') ? `<a class="btn btn-secondary" href="/admin/bayaran/${r.id}">${t(lang, 'Resit / Sijil')}</a>` : ''}
       </span>
     </div>
   `).join('') || `<p class="muted">${t(lang, 'Tiada rekod lawatan lagi.')}</p>`;
@@ -944,17 +977,24 @@ adminRoute.get('/admin/staff', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const [staff, doktorAktif] = await Promise.all([
-    db`SELECT id, nama, aktif, dicipta_pada, doktor_id FROM admin_staff ORDER BY dicipta_pada DESC`,
+    db`SELECT s.id, s.nama, s.aktif, s.dicipta_pada, s.doktor_id, s.no_telefon, s.izin, (d.id IS NOT NULL) AS doktor_aktif
+       FROM admin_staff s LEFT JOIN doktor d ON d.id = s.doktor_id AND d.aktif = true ORDER BY s.dicipta_pada DESC`,
     db`SELECT id, nama FROM doktor WHERE aktif = true ORDER BY nama ASC`,
   ]);
   const pilihanDoktorStaf = (dipilih: unknown): string => `<option value="">${t(lang, '— Bukan doktor')}</option>` +
     (doktorAktif as any[]).map((d: any) => `<option value="${d.id}"${Number(dipilih) === Number(d.id) ? ' selected' : ''}>${escapeHtml(d.nama)}</option>`).join('');
+  const kotakIzin = (dipilih: string[]): string => MODUL.map((m) =>
+    `<label style="display:flex;gap:8px;align-items:center;margin:6px 0;font-weight:500;"><input type="checkbox" name="izin" value="${m.kunci}"${dipilih.includes(m.kunci) ? ' checked' : ''} style="width:auto;margin:0;" /> ${t(lang, m.label)}</label>`).join('');
   const tambah = c.req.query('tambah') === '1';
   const ralat = c.req.query('ralat');
+  const simpan = c.req.query('simpan');
 
-  const senarai = staff.map((r: any) => `
+  const senarai = staff.map((r: any) => {
+    const adaDoktor = r.doktor_aktif === true;
+    return `
+    <div class="card" style="margin:10px 0;box-shadow:none;">
     <div class="row">
-      <span>${escapeHtml(r.nama)} ${r.aktif ? '' : `<span class="muted">${t(lang, '(nyahaktif)')}</span>`}</span>
+      <span><b>${escapeHtml(r.nama)}</b> ${r.aktif ? '' : `<span class="muted">${t(lang, '(nyahaktif)')}</span>`}<br/><span class="muted">${adaDoktor ? t(lang, 'Doktor — akses semua bahagian') : t(lang, 'Staf — bahagian terhad')}</span></span>
       <span>
         <form method="post" action="/admin/staff/${r.id}/${r.aktif ? 'nyahaktif' : 'aktifkan'}" style="display:inline;">
           <button type="submit">${r.aktif ? t(lang, 'Nyahaktifkan') : t(lang, 'Aktifkan')}</button>
@@ -965,19 +1005,36 @@ adminRoute.get('/admin/staff', async (c) => {
       </span>
     </div>
     <div class="row">
+      <form method="post" action="/admin/staff/${r.id}/telefon" style="display:flex;gap:8px;align-items:center;width:100%;flex-wrap:wrap;">
+        <span class="muted" style="white-space:nowrap;">${t(lang, 'No. telefon (kata laluan):')}</span>
+        <input name="no_telefon" type="tel" inputmode="tel" autocomplete="off" value="${escapeHtml(String(r.no_telefon || ''))}" placeholder="012-345 6789" required style="flex:1;min-width:140px;margin:0;" />
+        <button type="submit">${t(lang, 'Simpan')}</button>
+      </form>
+    </div>
+    <div class="row">
       <form method="post" action="/admin/staff/${r.id}/doktor" style="display:flex;gap:8px;align-items:center;width:100%;">
         <span class="muted" style="white-space:nowrap;">${t(lang, 'Akaun doktor:')}</span>
         <select name="doktor_id" onchange="this.form.submit()" style="flex:1;margin:0;">${pilihanDoktorStaf(r.doktor_id)}</select>
         <noscript><button type="submit">${t(lang, 'Simpan')}</button></noscript>
       </form>
     </div>
-    <div class="row">
-      <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;">
+    ${adaDoktor
+      ? `<p class="muted" style="margin:8px 0 0;">${t(lang, 'Akaun doktor boleh melihat semua bahagian.')}</p>`
+      : `<form method="post" action="/admin/staff/${r.id}/akses" style="margin-top:8px;">
+        <p style="margin:0 0 2px;font-weight:600;">${t(lang, 'Bahagian yang dibenarkan')}</p>
+        ${kotakIzin(bacaIzin(r.izin))}
+        <button type="submit">${t(lang, 'Simpan Akses')}</button>
+      </form>`}
+    <details style="margin-top:10px;">
+      <summary class="muted">${t(lang, 'Guna kata laluan lain (bukan no. telefon)')}</summary>
+      <form method="post" action="/admin/staff/${r.id}/reset" style="display:flex;gap:8px;width:100%;margin-top:8px;">
         <input name="kata_laluan_baru" type="password" placeholder="${t(lang, 'Kata laluan baru')}" required style="flex:1;" />
         <button type="submit">${t(lang, 'Set Semula Kata Laluan')}</button>
       </form>
+    </details>
     </div>
-  `).join('') || `<p class="muted">${t(lang, 'Tiada akaun staff lagi.')}</p>`;
+  `;
+  }).join('') || `<p class="muted">${t(lang, 'Tiada akaun staff lagi.')}</p>`;
 
   const body = `
     <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
@@ -985,15 +1042,20 @@ adminRoute.get('/admin/staff', async (c) => {
     <div class="card">
       <h2>${t(lang, 'Tambah Akaun Staff')}</h2>
       ${tambah ? `<p style="color:var(--brand);">${t(lang, 'Akaun staff berjaya ditambah.')}</p>` : ''}
+      ${simpan === '1' ? `<p style="color:var(--brand);">${t(lang, 'Perubahan disimpan.')}</p>` : ''}
       ${ralat === 'wujud' ? `<p style="color:var(--danger);">${t(lang, 'Nama staff tu dah wujud. Guna nama lain.')}</p>` : ''}
+      ${ralat === 'telefon' ? `<p style="color:var(--danger);">${t(lang, 'No. telefon tidak sah. Guna no. telefon bimbit, contoh 012-345 6789.')}</p>` : ''}
       <form method="post" action="/admin/staff">
         <label>${t(lang, 'Nama Staff')}</label>
         <input name="nama" autocomplete="off" required />
-        <label>${t(lang, 'Kata Laluan')}</label>
-        <input name="kata_laluan" type="password" autocomplete="off" required />
+        <label>${t(lang, 'No. Telefon (juga kata laluan log masuk)')}</label>
+        <input name="no_telefon" type="tel" inputmode="tel" autocomplete="off" placeholder="012-345 6789" required />
         ${doktorAktif.length ? `<label>${t(lang, 'Akaun doktor (pilihan)')}</label>
         <select name="doktor_id">${pilihanDoktorStaf(null)}</select>
-        <p class="muted" style="margin-top:4px;">${t(lang, 'Jika akaun ini milik seorang doktor, pilih doktor itu. Bila akaun ini tekan Panggil, doktor itu direkodkan sebagai yang memanggil dan dipilih sendiri pada borang bayaran dan cuti sakit.')}</p>` : ''}
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Jika akaun ini milik seorang doktor, pilih doktor itu. Bila akaun ini tekan Panggil, doktor itu direkodkan sebagai yang memanggil dan dipilih sendiri pada borang bayaran dan cuti sakit. Akaun doktor boleh melihat semua bahagian.')}</p>` : ''}
+        <p style="margin:10px 0 2px;font-weight:600;">${t(lang, 'Bahagian yang dibenarkan (untuk staf biasa)')}</p>
+        ${kotakIzin(IZIN_LALAI)}
+        <p class="muted" style="margin-top:4px;">${t(lang, 'Dashboard giliran (panggil, selesai) dan kehadiran sendiri sentiasa dibenarkan. Staff, Tetapan, Laporan Kewangan, Log Aktiviti, Sandaran Data dan Panel hanya untuk admin utama dan doktor.')}</p>
         <button type="submit">${t(lang, 'Tambah Staff')}</button>
       </form>
     </div>
@@ -1009,23 +1071,31 @@ adminRoute.post('/admin/staff', async (c) => {
   const db = sql(c.env);
   const form = await c.req.formData();
   const nama = String(form.get('nama') || '').trim();
-  const kataLaluan = String(form.get('kata_laluan') || '');
-  if (!nama || !kataLaluan) return c.redirect('/admin/staff');
+  if (!nama) return c.redirect('/admin/staff');
+  const noTelefon = String(form.get('no_telefon') || '').trim();
+  const kataLaluan = kataLaluanDariTelefon(noTelefon);
+  if (!kataLaluan) return c.redirect('/admin/staff?ralat=telefon');
+  // Log masuk tak sensitif huruf besar/kecil, jadi nama mesti unik tanpa mengira huruf.
+  const ada = await db`SELECT 1 FROM admin_staff WHERE lower(nama) = lower(${nama}) LIMIT 1`;
+  if (ada.length) return c.redirect('/admin/staff?ralat=wujud');
   const hash = await hashPassword(kataLaluan);
+  const izin = simpanIzin(form.getAll('izin'));
   try {
     const doktorMentah = String(form.get('doktor_id') || '').trim();
     const doktorId = /^\d{1,9}$/.test(doktorMentah) ? parseInt(doktorMentah, 10) : null;
     // Pautan doktor hanya diterima jika doktor itu wujud dan aktif.
-    await db`INSERT INTO admin_staff (nama, kata_laluan_hash, doktor_id) VALUES (${nama}, ${hash}, (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true))`;
+    await db`INSERT INTO admin_staff (nama, kata_laluan_hash, doktor_id, no_telefon, izin) VALUES (${nama}, ${hash}, (SELECT id FROM doktor WHERE id = ${doktorId} AND aktif = true), ${noTelefon.slice(0, 40)}, ${izin})`;
   } catch (e) {
     return c.redirect('/admin/staff?ralat=wujud');
   }
   return c.redirect('/admin/staff?tambah=1');
 });
 
+// Sesi staf yang dinyahaktifkan atau dipadam ditamatkan serta-merta.
 adminRoute.post('/admin/staff/:id/nyahaktif', async (c) => {
   const db = sql(c.env);
   await db`UPDATE admin_staff SET aktif = false WHERE id = ${c.req.param('id')}`;
+  await db`DELETE FROM admin_sesi WHERE staff_id = ${c.req.param('id')}`;
   return c.redirect('/admin/staff');
 });
 
@@ -1046,8 +1116,28 @@ adminRoute.post('/admin/staff/:id/doktor', async (c) => {
 
 adminRoute.post('/admin/staff/:id/padam', async (c) => {
   const db = sql(c.env);
+  await db`DELETE FROM admin_sesi WHERE staff_id = ${c.req.param('id')}`;
   await db`DELETE FROM admin_staff WHERE id = ${c.req.param('id')}`;
   return c.redirect('/admin/staff');
+});
+
+adminRoute.post('/admin/staff/:id/telefon', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const noTelefon = String(form.get('no_telefon') || '').trim();
+  const kataLaluan = kataLaluanDariTelefon(noTelefon);
+  if (!kataLaluan) return c.redirect('/admin/staff?ralat=telefon');
+  const hash = await hashPassword(kataLaluan);
+  await db`UPDATE admin_staff SET no_telefon = ${noTelefon.slice(0, 40)}, kata_laluan_hash = ${hash} WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff?simpan=1');
+});
+
+adminRoute.post('/admin/staff/:id/akses', async (c) => {
+  const db = sql(c.env);
+  const form = await c.req.formData();
+  const izin = simpanIzin(form.getAll('izin'));
+  await db`UPDATE admin_staff SET izin = ${izin} WHERE id = ${c.req.param('id')}`;
+  return c.redirect('/admin/staff?simpan=1');
 });
 
 adminRoute.post('/admin/staff/:id/reset', async (c) => {
@@ -2738,7 +2828,7 @@ adminRoute.get('/admin/bayaran/:id', async (c) => {
         <button id="btn_jana" type="submit">${labelJana}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a> &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a>${(c as any).get('akses')?.penuh ? ` &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a>` : ''}</p>
     <script>
     (function () {
       var hari = document.getElementById('mc_hari');
@@ -3014,7 +3104,7 @@ adminRoute.get('/admin/mc/:id', async (c) => {
         <button type="submit">${t(lang, 'Jana Sijil (PDF)')}</button>
       </form>
     </div>
-    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a> &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a></p>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a>${(c as any).get('akses')?.penuh ? ` &middot; <a href="/admin/doktor">${t(lang, 'Urus Senarai Doktor')}</a>` : ''}</p>
   `;
   return c.html(page({ title: t(lang, 'Sijil Cuti Sakit'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
 });
@@ -3221,6 +3311,11 @@ adminRoute.get('/admin/tetapan', async (c) => {
   const tgFlash = tgPilih ? `<div style="margin-bottom:10px;padding:10px 12px;border-radius:10px;font-weight:600;${tgPilih[0] === 'ok' ? 'background:var(--brand-pale);color:var(--brand-dark);' : 'background:#fdecea;color:var(--danger);'}">${tgPilih[1]}</div>` : '';
   const body = `
     <h1>${t(lang, 'Tetapan Klinik')}</h1>
+    <div class="card">
+      <h2 style="margin-top:0;">${t(lang, 'Akses Staf dan Doktor')}</h2>
+      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Admin utama dan doktor boleh melihat semua bahagian. Staf hanya dibenarkan bahagian yang anda pilih. Kata laluan staf ialah no. telefon mereka.')}</p>
+      <a class="btn btn-secondary" href="/admin/staff">${t(lang, 'Urus Staf dan Akses')}</a>
+    </div>
     <div class="card">
       <form method="post" action="/admin/tetapan" enctype="multipart/form-data">
         <label>${t(lang, 'Nama Klinik')}</label>
