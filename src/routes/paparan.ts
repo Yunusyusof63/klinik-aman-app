@@ -2,11 +2,15 @@ import { Hono } from 'hono';
 import type { Env } from '../db';
 import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
-import { getLang, t, butangTukarBahasa, type Lang } from '../i18n';
+import { t, type Lang } from '../i18n';
 import { bilikN, bilikSah, labelBilik } from '../bilik';
 import { selangPanggilan, anggaranPesakitBaharu, labelAnggaran } from '../anggaran';
 
 export const paparanRoute = new Hono<{ Bindings: Env }>();
+
+// Skrin paparan di kaunter SENTIASA Bahasa Melayu (teks + suara panggilan) — tak ikut
+// pilihan bahasa dalam kuki peranti, supaya TV tak tersasar ke English.
+function bahasaPaparan(): Lang { return 'bm'; }
 
 type Db = ReturnType<typeof sql>;
 
@@ -65,7 +69,7 @@ function gridBilikHtml(lang: Lang, senarai: Array<{ no: number } | null>): strin
 // (tanpa reload penuh, supaya bunyi/suara tak terputus-putus).
 paparanRoute.get('/paparan/status', async (c) => {
   const s = await ambilStatusPaparan(sql(c.env));
-  return c.json({ ...s, anggaran: labelAnggaran(getLang(c), s.anggaran_minit) });
+  return c.json({ ...s, anggaran: labelAnggaran(bahasaPaparan(), s.anggaran_minit) });
 });
 
 // Semakan bunyi pada skrin TV: halaman hanya menghantar log bila alamat ada ?diag=1.
@@ -87,7 +91,7 @@ paparanRoute.post('/paparan/diag', async (c) => {
 
 paparanRoute.get('/paparan', async (c) => {
   const tetapan = await getTetapan(c.env);
-  const lang = getLang(c);
+  const lang = bahasaPaparan();
   const s = await ambilStatusPaparan(sql(c.env));
   const kunciAwal = s.no_giliran === null ? '' : `${s.no_giliran}|${s.masa ?? ''}`;
   const anggaranAwal = labelAnggaran(lang, s.anggaran_minit);
@@ -111,24 +115,26 @@ paparanRoute.get('/paparan', async (c) => {
       @media (min-width: 1100px) { .pp-wrap { max-width: 1700px; } }
       /* Nombor sedang dilayan: 2x (100% lebih besar) daripada dahulu; skrip padanNombor() mengecilkan sedikit jika tak muat lebar/tinggi skrin. */
       .pp-no { font-size: clamp(14rem, 76vw, 44rem); line-height: 1; margin: 6px 0; white-space: nowrap; }
-      .pp-tadi { font-size: 1.3rem; color: var(--muted); margin: 10px 0 0; }
-      .pp-tadi b { color: var(--ink); font-size: 1.6rem; margin: 0 8px; }
+      /* Tulisan Melayu di skrin ini 50% lebih besar (asal: .muted .9rem, .pp-tadi 1.3rem/1.6rem, label bilik, teks panggilan). */
+      .pp-wrap .muted { font-size: 1.35rem; margin: 8px 0; }
+      .pp-tadi { font-size: 1.95rem; color: var(--muted); margin: 6px 0 0; }
+      .pp-tadi b { color: var(--ink); font-size: 2.4rem; margin: 0 8px; }
       #pp-putus { display: none; position: fixed; top: 0; left: 0; right: 0; background: #b3261e; color: #fff; text-align: center; padding: 8px; font-weight: 700; z-index: 70; }
       #pp-aktif { position: fixed; left: 0; right: 0; bottom: 0; background: #AD7F1C; color: #fff; border: none; padding: 18px; font-size: 1.25rem; font-weight: 700; z-index: 60; border-radius: 0; margin: 0; }
       #pp-panggil { display: none; position: fixed; inset: 0; background: #0b6b4d; color: #fff; z-index: 65; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; animation: pp-denyut 1s ease-in-out infinite; }
-      #pp-panggil .pp-label { font-size: clamp(2rem, 8vw, 4.5rem); font-weight: 700; letter-spacing: .08em; text-transform: uppercase; }
+      #pp-panggil .pp-label { font-size: clamp(2.4rem, min(10.5vw, 11vh), 6.75rem); font-weight: 700; letter-spacing: .05em; text-transform: uppercase; }
       #pp-panggil .pp-besar { font-size: clamp(10rem, 55vw, 30rem); line-height: 1; font-weight: 800; }
-      #pp-panggil .pp-masuk { font-size: clamp(1.8rem, 7vw, 4rem); font-weight: 700; }
+      #pp-panggil .pp-masuk { font-size: clamp(2.7rem, min(10.5vw, 9vh), 6rem); font-weight: 700; }
       .pp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 12px; }
       .pp-tile { border: 2px solid var(--line); border-radius: 14px; padding: 10px 6px; }
-      .pp-tile-label { font-size: clamp(1.1rem, 3.2vw, 1.8rem); font-weight: 700; color: var(--muted); }
+      .pp-tile-label { font-size: clamp(1.65rem, 4.8vw, 2.7rem); font-weight: 700; color: var(--muted); }
       .pp-tile-no { font-size: clamp(7rem, 26vw, 16rem); line-height: 1.05; font-weight: 800; color: var(--brand); white-space: nowrap; }
-      #pp-panggil .pp-bilik { font-size: clamp(3rem, 14vw, 8rem); font-weight: 800; line-height: 1.1; }
+      #pp-panggil .pp-bilik { font-size: clamp(4.5rem, 21vw, 12rem); font-weight: 800; line-height: 1.1; }
       /* Berbilik banyak: muatkan nombor + bilik + arahan dalam satu skrin (ikut tinggi & lebar). */
-      #pp-panggil.pp-berbilik .pp-label { font-size: clamp(1.4rem, 6vh, 3.5rem); }
+      #pp-panggil.pp-berbilik .pp-label { font-size: clamp(2.1rem, min(9vh, 10.5vw), 5.25rem); }
       #pp-panggil.pp-berbilik .pp-besar { font-size: clamp(5rem, min(36vh, 42vw), 22rem); }
-      #pp-panggil.pp-berbilik .pp-bilik { font-size: clamp(2.6rem, min(15vh, 18vw), 8rem); }
-      #pp-panggil.pp-berbilik .pp-masuk { font-size: clamp(1.3rem, min(5.5vh, 6vw), 3rem); }
+      #pp-panggil.pp-berbilik .pp-bilik { font-size: clamp(3.9rem, min(22.5vh, 27vw), 12rem); }
+      #pp-panggil.pp-berbilik .pp-masuk { font-size: clamp(1.95rem, min(8.25vh, 9vw), 4.5rem); }
       @keyframes pp-denyut { 0%, 100% { background: #0b6b4d; } 50% { background: #138a64; } }
       @media (prefers-reduced-motion: reduce) { #pp-panggil { animation: none; } }
     </style>
@@ -247,13 +253,22 @@ paparanRoute.get('/paparan', async (c) => {
       function ambilSuaraMelayu(no, bilik) {
         var kunciC = bilik ? no + '/' + bilik : String(no);
         if (cacheSuara[kunciC]) return Promise.resolve(cacheSuara[kunciC]);
-        return fetch('/giliran/suara-ms/' + kunciC).then(function (r) {
-          if (!r.ok) throw new Error('http ' + r.status);
-          return r.blob();
-        }).then(function (b) {
-          if (!b || b.size < 500) throw new Error('kosong');
-          var u = URL.createObjectURL(b); cacheSuara[kunciC] = u; return u;
-        });
+        var cuba = 0;
+        function sekali() {
+          return fetch('/giliran/suara-ms/' + kunciC).then(function (r) {
+            if (!r.ok) throw new Error('http ' + r.status);
+            return r.blob();
+          }).then(function (b) {
+            if (!b || b.size < 500) throw new Error('kosong');
+            var u = URL.createObjectURL(b); cacheSuara[kunciC] = u; return u;
+          }).catch(function (e) {
+            // Suara Melayu sengaja dicuba semula (3 kali) supaya tak jatuh ke suara peranti yang mungkin bukan Melayu.
+            cuba++;
+            if (cuba >= 3) throw e;
+            return tunggu(900).then(sekali);
+          });
+        }
+        return sekali();
       }
       function mainFail(url) {
         return new Promise(function (selesai) {
@@ -474,5 +489,5 @@ paparanRoute.get('/paparan', async (c) => {
     })();
     </script>
   `;
-  return c.html(page({ title: t(lang, 'Paparan Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+  return c.html(page({ title: t(lang, 'Paparan Giliran'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang }));
 });
