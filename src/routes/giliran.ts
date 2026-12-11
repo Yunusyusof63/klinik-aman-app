@@ -1351,6 +1351,30 @@ function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number 
   `;
 }
 
+// "Baki sebelum anda" = kedudukan sebenar dalam barisan: bilangan pesakit YANG MASIH MENUNGGU hari klinik
+// pesakit itu dan giliran mereka tiba sebelum atau sama dengan pesakit ini (termasuk pesakit sendiri), ikut
+// susunan sebenar barisan (pesakit yang ditunda ke hujung ikut ditunda_pada). Dahulu dikira no. giliran
+// tolak no. yang sedang dilayan; bila tiada sesiapa sedang dilayan (semua sudah selesai) nilainya jadi
+// no. giliran sendiri (cth. #22 -> "22 sebelum anda", anggaran "lebih 2 jam") walaupun tiada sesiapa di hadapan.
+// Selain status "menunggu" (nilai tidak dipapar) atau jika pertanyaan gagal, guna kiraan lama.
+export async function bakiBarisan(db: ReturnType<typeof sql>, id: number | string, status: unknown, noGiliran: number, sedangDilayan: number): Promise<number> {
+  const lama = Math.max(0, noGiliran - sedangDilayan);
+  if (status !== 'menunggu') return lama;
+  try {
+    const rows = await db`
+      SELECT count(*)::int AS kedudukan
+      FROM pesakit_giliran w, pesakit_giliran me
+      WHERE me.id = ${id} AND w.status = 'menunggu'
+        AND (w.dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = (me.dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date
+        AND (COALESCE(w.ditunda_pada, w.dicipta_pada), w.id) <= (COALESCE(me.ditunda_pada, me.dicipta_pada), me.id)
+    `;
+    const n = Number((rows as any[])[0]?.kedudukan);
+    return Number.isFinite(n) && n >= 1 ? n : lama;
+  } catch {
+    return lama;
+  }
+}
+
 // Kiraan giliran atomik (bukan COUNT(*) biasa) supaya dua pesakit yang ambil
 // giliran serentak (cth. dalam saat yang sama) tak boleh dapat no. yang sama.
 export async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { id: number; nama: string; no_telefon: string; no_kp: string; alamat: string }, jangkaanTibaMinit: number | null = null) {
@@ -1365,7 +1389,7 @@ export async function ambilNomborGiliran(db: ReturnType<typeof sql>, profil: { i
   const id = inserted[0].id as number;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, noGiliran - sedangDilayan);
+  const baki = await bakiBarisan(db, id, 'menunggu', noGiliran, sedangDilayan);
   return { id, noGiliran, sedangDilayan, baki };
 }
 
@@ -1455,7 +1479,7 @@ giliranRoute.get('/p/:token/tiket/:id', async (c) => {
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const baki = await bakiBarisan(db, id, r.status, r.no_giliran, sedangDilayan);
   const anggaran = await anggaranTiket(db, r.status, baki, lang);
   const url = new URL(c.req.url);
   const pautanPeribadi = `${url.protocol}//${url.host}/p/${token}`;
@@ -1500,7 +1524,7 @@ giliranRoute.get('/p/:token', async (c) => {
     const r = aktif[0] as any;
     const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
     const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-    const baki = Math.max(0, r.no_giliran - sedangDilayan);
+    const baki = await bakiBarisan(db, r.id, r.status, r.no_giliran, sedangDilayan);
     const anggaran = await anggaranTiket(db, r.status, baki, lang);
     kad = statusBunyiBody({ anggaran, nBilik: bilikN(tetapan), id: r.id, noGiliran: r.no_giliran, nama: profil.nama, status: r.status, sedangDilayan, baki, gated: true, jangkaanTibaMinit: r.jangkaan_tiba_minit, qrBayaranUrl: tetapan.qr_bayaran_url, namaKlinik: tetapan.nama_klinik, alamat: tetapan.alamat, logoUrl: tetapan.logo_url, lang });
   } else {
@@ -1586,7 +1610,7 @@ giliranRoute.get('/giliran/status/:id/json', async (c) => {
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const baki = await bakiBarisan(db, id, r.status, r.no_giliran, sedangDilayan);
   const anggaran = await anggaranTiket(db, r.status, baki, getLang(c));
   let jumlahRm: number | null = null;
   if (r.status === 'selesai') {
@@ -1609,7 +1633,7 @@ giliranRoute.get('/giliran/status/:id', async (c) => {
   const r = rows[0] as any;
   const current = await db`SELECT no_giliran FROM pesakit_giliran WHERE status = 'dipanggil' AND (dicipta_pada AT TIME ZONE 'Asia/Kuala_Lumpur' - interval '7 hours')::date = ((now() AT TIME ZONE 'Asia/Kuala_Lumpur') - interval '7 hours')::date ORDER BY dipanggil_pada DESC LIMIT 1`;
   const sedangDilayan = current.length ? (current[0].no_giliran as number) : 0;
-  const baki = Math.max(0, r.no_giliran - sedangDilayan);
+  const baki = await bakiBarisan(db, id, r.status, r.no_giliran, sedangDilayan);
   const anggaran = await anggaranTiket(db, r.status, baki, lang);
 
   const body = `
