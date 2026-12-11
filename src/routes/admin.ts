@@ -3161,7 +3161,7 @@ adminRoute.get('/admin/sandaran/penuh', async (c) => {
     jadual[j] = b;
   });
   const isi = JSON.stringify({
-    aplikasi: 'Klinik Aman', jenis: 'sandaran-data', versi: 1, dihasilkan: new Date().toISOString(),
+    aplikasi: 'MyKlinik', jenis: 'sandaran-data', versi: 1, dihasilkan: new Date().toISOString(),
     nota: 'Mengandungi maklumat pesakit. Kata laluan, token sesi dan kunci bot tidak dimasukkan.',
     dipotong, jadual,
   });
@@ -3169,7 +3169,7 @@ adminRoute.get('/admin/sandaran/penuh', async (c) => {
   await catatBelakang(c, pengguna?.nama || '?', 'Sandaran data dimuat turun (JSON)');
   return new Response(isi, { headers: {
     'Content-Type': 'application/json; charset=utf-8',
-    'Content-Disposition': `attachment; filename="sandaran-klinik-aman-${tarikhFail()}.json"`,
+    'Content-Disposition': `attachment; filename="sandaran-myklinik-${tarikhFail()}.json"`,
     'Cache-Control': 'no-store',
   } });
 });

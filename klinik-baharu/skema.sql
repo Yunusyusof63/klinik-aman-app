@@ -1,4 +1,4 @@
--- Skema pangkalan data Klinik Aman (Neon Postgres) — untuk klinik BAHARU yang kosong.
+-- Skema pangkalan data MyKlinik (Neon Postgres) — untuk klinik BAHARU yang kosong.
 -- Dijana daripada pangkalan data produksi pada 2026-12-10 (struktur sahaja, TIADA data pesakit).
 -- Cara guna: lihat PANDUAN-KLINIK-BAHARU.md. Jalankan SEKALI pada pangkalan data klinik baharu
 -- (BUKAN pada pangkalan data klinik yang sedang beroperasi).
@@ -39,7 +39,7 @@ CREATE TABLE admin_sesi (
 -- ---------- Tetapan klinik (satu baris, id = 1) ----------
 CREATE TABLE tetapan_klinik (
   id integer PRIMARY KEY DEFAULT 1 CONSTRAINT single_row CHECK (id = 1),
-  nama_klinik text NOT NULL DEFAULT 'Klinik Aman',
+  nama_klinik text NOT NULL DEFAULT 'MyKlinik',
   alamat text NOT NULL DEFAULT '',
   no_telefon text DEFAULT '',
   logo_url text DEFAULT '',

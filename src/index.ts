@@ -19,7 +19,7 @@ const app = new Hono<{ Bindings: Env }>();
 // paparan nampak "beku" walaupun kod & data di server dah terkini.
 app.use('*', async (c, next) => {
   await next();
-  // Laman admin dipasang sebagai app berasingan ("Klinik Aman Admin" — buka
+  // Laman admin dipasang sebagai app berasingan ("MyKlinik Admin" — buka
   // terus ke /admin), jadi tukar pautan manifest pada HTML laman admin sahaja.
   if (c.req.path.startsWith('/admin') && (c.res.headers.get('Content-Type') || '').includes('text/html')) {
     const html = await c.res.text();
@@ -58,7 +58,7 @@ app.get('/ikon/:fail', (c) => {
 async function manifes(c: any, admin: boolean) {
   const pRaw = String(c.req.query('p') || '');
   const pautPeribadi = !admin && /^[0-9a-f-]{36}$/i.test(pRaw) ? pRaw.toLowerCase() : '';
-  let nama = String(c.env.APP_NAME || 'Klinik Aman');
+  let nama = String(c.env.APP_NAME || 'MyKlinik');
   try {
     const tetapan = await getTetapan(c.env);
     if (tetapan?.nama_klinik) nama = String(tetapan.nama_klinik);

@@ -1,7 +1,7 @@
-# Panduan: Pasang Klinik Aman untuk klinik BAHARU
+# Panduan: Pasang MyKlinik untuk klinik BAHARU
 
 Prinsip: **satu klinik = satu set sendiri** (Worker + pangkalan data + domain). Data pesakit
-setiap klinik terasing sepenuhnya. Klinik yang sedang beroperasi (Klinik Aman) **tidak disentuh**.
+setiap klinik terasing sepenuhnya. Klinik yang sedang beroperasi (MyKlinik) **tidak disentuh**.
 
 Skema dalam `skema.sql` disahkan sama dengan pangkalan data produksi pada 2026-12-10
 (lajur, kekangan, indeks). Ia **struktur sahaja — tiada data pesakit**. Jika ciri baharu menambah
@@ -42,7 +42,7 @@ lajur/jadual pada masa depan, kemas kini `skema.sql` serentak.
 - **Jangan** guna semula `DATABASE_URL`, kata laluan atau token Telegram klinik lain.
 - Setiap klinik ialah pengawal data peribadi sendiri (PDPA): semak teks **Notis Privasi** (`/privasi`)
   dengan penasihat klinik tersebut. Teks itu umum, bukan nasihat undang-undang.
-- Kemas kini kod: ubahan pada repo Klinik Aman perlu disalin ke repo setiap klinik. Untuk 2–3 klinik
+- Kemas kini kod: ubahan pada repo MyKlinik (nama repo kekal `klinik-aman-app`) perlu disalin ke repo setiap klinik. Untuk 2–3 klinik
   ini boleh diurus; jika lebih ramai, versi satu-sistem-banyak-klinik (multi-tenant) lebih sesuai
   tetapi memerlukan penulisan semula besar — jangan dibuat sebelum perlu.
 - Neon hanya menyimpan sejarah pemulihan 24 jam: minta pemilik klinik memuat turun **Sandaran Data**

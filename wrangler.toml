@@ -4,7 +4,7 @@ compatibility_date = "2024-11-01"
 compatibility_flags = ["nodejs_compat"]
 
 [vars]
-APP_NAME = "Klinik Aman"
+APP_NAME = "MyKlinik"
 
 [ai]
 binding = "AI"
