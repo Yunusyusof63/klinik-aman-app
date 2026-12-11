@@ -565,6 +565,9 @@ adminRoute.get('/admin', async (c) => {
       ${akses.penuh ? `<a class="menu2-item" href="/admin/doktor"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.doktor}</span>${t(lang, 'Doktor & Staf')}</a>` : ''}
       ${boleh('temujanji') ? `<a class="menu2-item" href="/admin/temujanji"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikon2.temujanji}</span><span>${t(lang, 'Temujanji')}${temujanjiHariIni > 0 ? `<span class="soon" style="color:var(--brand);font-weight:700;">${temujanjiHariIni} ${t(lang, 'hari ini')}</span>` : ''}</span></a>` : ''}
       ${boleh('ubat') ? `<a class="menu2-item" href="/admin/ubat"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.ubat}</span>${t(lang, 'Farmasi')}</a>` : ''}
+      ${boleh('susulan') ? `<a class="menu2-item" href="/admin/susulan"><span class="menu2-item-icon" style="background:var(--gold-pale);color:var(--gold);">${ikonNav.rekod}</span>${t(lang, 'Susulan Pesakit')}</a>` : ''}
+      ${boleh('pembekal') ? `<a class="menu2-item" href="/admin/pembekalan"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikonNav.bekalan}</span>${t(lang, 'Bekalan Ubat')}</a>` : ''}
+      <a class="menu2-item" href="/admin/kehadiran"><span class="menu2-item-icon" style="background:var(--brand-pale);color:var(--brand);">${ikonNav.kehadiran}</span>${t(lang, 'Kehadiran')}</a>
       ${akses.penuh ? `<a class="menu2-item" href="/admin/akaun"><span class="menu2-item-icon" style="background:var(--teal-pale);color:var(--teal);">${ikon2.carta}</span>${t(lang, 'Laporan Kewangan')}</a>` : ''}
     </div>
 
