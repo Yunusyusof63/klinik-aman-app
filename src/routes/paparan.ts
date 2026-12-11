@@ -107,7 +107,10 @@ paparanRoute.get('/paparan', async (c) => {
     <script>/* Skrin TV: saiz tulisan ikut lebar tetingkap (vw), jadi JANGAN zum semula ke saiz telefon (lihat layout.ts). */try{var dz=document.documentElement;dz.style.zoom='';dz.className=dz.className.replace(' hp-desktop','');}catch(e){}</script>
     <style>
       .pp-wrap { max-width: 900px; margin: 0 auto; }
-      .pp-no { font-size: clamp(7rem, 38vw, 22rem); line-height: 1; margin: 6px 0; }
+      /* Skrin besar (TV/monitor): lebarkan kad supaya nombor yang digandakan muat. */
+      @media (min-width: 1100px) { .pp-wrap { max-width: 1700px; } }
+      /* Nombor sedang dilayan: 2x (100% lebih besar) daripada dahulu; skrip padanNombor() mengecilkan sedikit jika tak muat lebar/tinggi skrin. */
+      .pp-no { font-size: clamp(14rem, 76vw, 44rem); line-height: 1; margin: 6px 0; white-space: nowrap; }
       .pp-tadi { font-size: 1.3rem; color: var(--muted); margin: 10px 0 0; }
       .pp-tadi b { color: var(--ink); font-size: 1.6rem; margin: 0 8px; }
       #pp-putus { display: none; position: fixed; top: 0; left: 0; right: 0; background: #b3261e; color: #fff; text-align: center; padding: 8px; font-weight: 700; z-index: 70; }
@@ -119,7 +122,7 @@ paparanRoute.get('/paparan', async (c) => {
       .pp-grid { display: grid; grid-template-columns: repeat(auto-fit, minmax(150px, 1fr)); gap: 12px; margin: 8px 0 12px; }
       .pp-tile { border: 2px solid var(--line); border-radius: 14px; padding: 10px 6px; }
       .pp-tile-label { font-size: clamp(1.1rem, 3.2vw, 1.8rem); font-weight: 700; color: var(--muted); }
-      .pp-tile-no { font-size: clamp(3.5rem, 13vw, 8rem); line-height: 1.05; font-weight: 800; color: var(--brand); }
+      .pp-tile-no { font-size: clamp(7rem, 26vw, 16rem); line-height: 1.05; font-weight: 800; color: var(--brand); white-space: nowrap; }
       #pp-panggil .pp-bilik { font-size: clamp(3rem, 14vw, 8rem); font-weight: 800; line-height: 1.1; }
       /* Berbilik banyak: muatkan nombor + bilik + arahan dalam satu skrin (ikut tinggi & lebar). */
       #pp-panggil.pp-berbilik .pp-label { font-size: clamp(1.4rem, 6vh, 3.5rem); }
@@ -404,11 +407,66 @@ paparanRoute.get('/paparan', async (c) => {
         try { if (document.documentElement.requestFullscreen) document.documentElement.requestFullscreen().catch(function () {}); } catch (e) {}
         bunyiAktif = true;
         btnAktif.style.display = 'none';
+        padanNombor();
         kunciSkrin();
         diag('aktif', 'ctx=' + (audioCtx && audioCtx.state) + ' vis=' + document.visibilityState + ' suaraPeranti=' + suaraSenarai.length);
       });
       document.addEventListener('visibilitychange', function () { diag('vis', document.visibilityState); if (!document.hidden) { kunciSkrin(); kemaskini(); } });
       diag('muat', 'vis=' + document.visibilityState + ' skrin=' + screen.width + 'x' + screen.height + ' bilik=' + BILIK_N);
+
+      // ---- Nombor besar: saiz asal digandakan (CSS), kemudian dikecilkan sedikit hanya jika tak muat lebar/tinggi skrin ----
+      var padanTunggu = false;
+      function lebarTeks(el) { var r = document.createRange(); r.selectNodeContents(el); return r.getBoundingClientRect().width; }
+      function padanNombor() {
+        padanTunggu = false;
+        try {
+          var wrapEl = document.querySelector('.pp-wrap');
+          if (!wrapEl) return;
+          var btnH = (btnAktif && btnAktif.style.display !== 'none') ? btnAktif.offsetHeight : 0;
+          // Satu bilik: satu nombor besar.
+          if (noSemasaEl && noSemasaEl.offsetParent !== null) {
+            noSemasaEl.style.fontSize = '';
+            var mula = parseFloat(getComputedStyle(noSemasaEl).fontSize) || 224;
+            var elH = noSemasaEl.getBoundingClientRect().height;
+            var wr = wrapEl.getBoundingClientRect();
+            var lain = (wr.height - elH) + Math.max(wr.top, 0) + btnH + 24;
+            // Jangan sekali-kali lebih kecil daripada saiz lama (skrin rendah: biar tatal seperti dahulu).
+            var lamaPx = Math.min(Math.max(112, window.innerWidth * 0.38), 352);
+            var saiz = Math.min(mula, Math.max(lamaPx, window.innerHeight - lain));
+            noSemasaEl.style.fontSize = saiz + 'px';
+            var tw = lebarTeks(noSemasaEl), av = noSemasaEl.clientWidth;
+            if (tw > av && tw > 0) saiz = Math.max(48, Math.floor(saiz * av / tw * 0.95));
+            noSemasaEl.style.fontSize = saiz + 'px';
+          }
+          // Banyak bilik: semua kotak guna saiz yang sama (ikut nombor paling lebar).
+          var kotak = document.querySelectorAll('.pp-tile-no');
+          if (kotak.length) {
+            var baris = {}, nb = 0, i;
+            for (i = 0; i < kotak.length; i++) { var ot = kotak[i].parentNode.offsetTop; if (!baris[ot]) { baris[ot] = 1; nb++; } }
+            var minS = 1e9;
+            for (i = 0; i < kotak.length; i++) {
+              var k = kotak[i];
+              k.style.fontSize = '';
+              var m0 = parseFloat(getComputedStyle(k).fontSize) || 112;
+              var lamaK = Math.min(Math.max(56, window.innerWidth * 0.13), 128);
+              var sk = Math.min(m0, Math.max(lamaK, (window.innerHeight - 300 - btnH) / Math.max(nb, 1) - 56));
+              k.style.fontSize = sk + 'px';
+              var tk = lebarTeks(k), ak = k.clientWidth;
+              if (tk > ak && tk > 0) sk = Math.max(40, Math.floor(sk * ak / tk * 0.95));
+              if (sk < minS) minS = sk;
+            }
+            for (i = 0; i < kotak.length; i++) kotak[i].style.fontSize = minS + 'px';
+          }
+        } catch (e) {}
+      }
+      function jadualPadan() { if (padanTunggu) return; padanTunggu = true; (window.requestAnimationFrame || setTimeout)(padanNombor); }
+      window.addEventListener('resize', jadualPadan);
+      try {
+        var wrapPantau = document.querySelector('.pp-wrap');
+        if (wrapPantau && window.MutationObserver) new MutationObserver(jadualPadan).observe(wrapPantau, { childList: true, subtree: true, characterData: true });
+      } catch (e) {}
+      padanNombor();
+      if (document.fonts && document.fonts.ready) document.fonts.ready.then(padanNombor);
 
       // Skrin sentiasa dikemas kini walaupun bunyi belum diaktifkan.
       kemaskini();
