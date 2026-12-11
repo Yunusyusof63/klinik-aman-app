@@ -4,7 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, getCookie, setCookie, clearCookie } from '../auth';
 import { MODUL, IZIN_LALAI, bolehLaluan, bolehModul, bacaIzin, simpanIzin, type Akses } from '../akses';
-import { jam24, tempohBertugas, minitBertugas, formatMinit, tarikhPendek, bulanSah } from '../hadir';
+import { jam12, jam12Html, tempohBertugas, minitBertugas, formatMinit, tarikhPendek, bulanSah } from '../hadir';
 import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
 import { TOKEN_MC_SAH } from '../pesanwa';
 import { ocrPerbelanjaan } from '../ocr';
@@ -2241,8 +2241,8 @@ adminRoute.get('/admin/kehadiran', async (c) => {
           return `<tr>
             <td>${tarikhPendek(r.tarikh, lang)}</td>
             ${banyakNama ? `<td>${escapeHtml(namaPapar(r.nama_staff))}</td>` : ''}
-            <td><b>${jam24(r.masa_masuk) || '&ndash;'}</b></td>
-            <td>${r.masa_keluar ? `<b>${jam24(r.masa_keluar)}</b>` : (masihBuka && lepas ? `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>` : '&ndash;')}</td>
+            <td><b>${jam12(r.masa_masuk) || '&ndash;'}</b></td>
+            <td>${r.masa_keluar ? `<b>${jam12(r.masa_keluar)}</b>` : (masihBuka && lepas ? `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>` : '&ndash;')}</td>
             <td>${r.masa_keluar ? tempohBertugas(r.masa_masuk, r.masa_keluar) : (masihBuka && !lepas ? tempohBertugas(r.masa_masuk, null) : '&ndash;')}</td>
           </tr>`;
         }).join('')}</tbody>
@@ -2402,13 +2402,13 @@ function maksPilihanBilik(tetapan: any, auto: boolean): number {
 type RekodSaya = { masa_masuk: any; masa_keluar: any; pemilik?: boolean } | null | undefined;
 const tindakanSeterusnya = (r: RekodSaya): 'masuk' | 'keluar' | null => (!r || !r.masa_masuk ? 'masuk' : (!r.masa_keluar ? 'keluar' : null));
 
-// Tiga petak: Masuk, Keluar, Tempoh bertugas. Waktu 24 jam supaya tidak keliru (17:33, bukan "05:33 PTG").
+// Tiga petak: Masuk, Keluar, Tempoh bertugas. Waktu 12 jam dengan AM/PM (5:33 PM) supaya tidak keliru.
 function petakHadirHtml(lang: Lang, masuk: any, keluar: any, kecil = false): string {
   const kosong = '<b class="hadir-masa hadir-kosong">&ndash;</b>';
   const tempoh = masuk ? tempohBertugas(masuk, keluar) : '';
   return `<div class="hadir-petak${kecil ? ' hadir-petak-kecil' : ''}">
-      <div><span class="hadir-label">${t(lang, 'Masuk')}</span>${masuk ? `<b class="hadir-masa">${jam24(masuk)}</b>` : kosong}</div>
-      <div><span class="hadir-label">${t(lang, 'Keluar')}</span>${keluar ? `<b class="hadir-masa">${jam24(keluar)}</b>` : kosong}</div>
+      <div><span class="hadir-label">${t(lang, 'Masuk')}</span>${masuk ? `<b class="hadir-masa">${jam12Html(masuk)}</b>` : kosong}</div>
+      <div><span class="hadir-label">${t(lang, 'Keluar')}</span>${keluar ? `<b class="hadir-masa">${jam12Html(keluar)}</b>` : kosong}</div>
       <div><span class="hadir-label">${t(lang, 'Tempoh')}</span>${tempoh ? `<b class="hadir-masa hadir-masa-kecil">${tempoh}</b>` : kosong}</div>
     </div>`;
 }
@@ -2444,8 +2444,8 @@ function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolea
 // kehadiran staf supaya tidak keliru. pautan=false pada halaman tetapannya sendiri.
 function kadStatusDoktorHtml(lang: Lang, tetapan: any, pautan = true): string {
   const hadir = tetapan.doktor_hadir === true;
-  const sejak = !hadir && tetapan.doktor_tiada_sejak ? jam24(tetapan.doktor_tiada_sejak) : '';
-  const jangka = !hadir && tetapan.doktor_dijangka_tiba ? jam24(tetapan.doktor_dijangka_tiba) : '';
+  const sejak = !hadir && tetapan.doktor_tiada_sejak ? jam12(tetapan.doktor_tiada_sejak) : '';
+  const jangka = !hadir && tetapan.doktor_dijangka_tiba ? jam12(tetapan.doktor_dijangka_tiba) : '';
   const lewat = !hadir && !!tetapan.doktor_dijangka_tiba && new Date(tetapan.doktor_dijangka_tiba).getTime() < Date.now();
   const masa = [sejak ? `<span class="muted">${t(lang, 'Sejak')}</span> <b>${sejak}</b>` : '', jangka ? `<span class="muted">${t(lang, 'Dijangka tiba')}</span> <b>${jangka}</b>` : ''].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
   return `

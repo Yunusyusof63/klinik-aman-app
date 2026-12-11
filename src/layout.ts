@@ -73,6 +73,7 @@ export function baseStyles(): string {
     .hadir-petak > div { background:var(--brand-pale); border-radius:12px; padding:10px 6px; text-align:center; min-width:0; }
     .hadir-label { display:block; font-size:.74rem; font-weight:700; color:var(--muted); margin-bottom:2px; }
     .hadir-masa { display:block; font-size:1.4rem; font-weight:800; color:var(--brand-dark); letter-spacing:-.01em; line-height:1.2; }
+    .hadir-ampm { font-size:.62em; font-weight:700; letter-spacing:.02em; }
     .hadir-masa-kecil { font-size:1.05rem; padding-top:.2rem; }
     .hadir-kosong { color:var(--muted); font-weight:600; }
     .hadir-petak-kecil > div { padding:7px 4px; }
