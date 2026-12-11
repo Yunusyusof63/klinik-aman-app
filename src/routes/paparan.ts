@@ -64,7 +64,7 @@ async function ambilStatusPaparan(db: Db) {
 
 function gridBilikHtml(lang: Lang, senarai: Array<{ no: number } | null>): string {
   return senarai
-    .map((e, i) => `<div class="pp-tile"><div class="pp-tile-label">${escapeHtml(labelBilik(lang, i + 1))}</div><div class="pp-tile-no">${e ? e.no : '-'}</div></div>`)
+    .map((e, i) => `<div class="pp-tile"><div class="pp-tile-label">${escapeHtml(labelBilik(lang, i + 1))}</div><div class="pp-tile-no${e ? '' : ' pp-kosong'}">${e ? e.no : '-'}</div></div>`)
     .join('');
 }
 
@@ -127,6 +127,13 @@ paparanRoute.get('/paparan', async (c) => {
       .pp-wrap h1 { font-size: 2.9rem; line-height: 1.1; margin: 0 0 4px; }
       /* Jimat ruang menegak supaya nombor besar + nama klinik + rekod tadi muat satu skrin TV (ruang bawah tak perlu; butang bunyi dikira oleh skrip). */
       .wrap { padding-bottom: 8px; }
+      /* Skrin TV: satu warna putih sekata — tiada jalur hijau atas, tiada bayang/garis kotak kad (nama klinik sudah ada sebagai tajuk). */
+      html, body { background: #fff; }
+      .ribbon { display: none; }
+      .pp-wrap > .card { background: #fff; box-shadow: none; border: none; border-radius: 0; }
+      /* Tiada nombor sedang dilayan: tanda "-" jangan digandakan jadi blok hijau besar — kecil & malap sahaja. */
+      .pp-no.pp-kosong { font-size: clamp(4rem, 10vw, 7rem) !important; color: var(--muted); }
+      .pp-tile-no.pp-kosong { font-size: clamp(3rem, 7vw, 5.5rem) !important; color: var(--muted); }
       .pp-tadi { font-size: 3.9rem; line-height: 1.1; color: var(--muted); margin: 4px 0 0; }
       .pp-tadi b { color: var(--ink); font-size: 4.8rem; margin: 0 14px; display: inline-block; }
       #pp-putus { display: none; position: fixed; top: 0; left: 0; right: 0; background: #b3261e; color: #fff; text-align: center; padding: 8px; font-weight: 700; z-index: 70; }
@@ -156,7 +163,7 @@ paparanRoute.get('/paparan', async (c) => {
         ${banyakBilik
           ? `<p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p><div id="no-semasa" style="display:none;"></div><div class="pp-grid" id="pp-grid">${gridBilikHtml(lang, s.bilik_senarai)}</div>`
           : `<p class="muted">${t(lang, 'Nombor Sedang Dilayan')}</p>
-        <div class="queue-number pp-no" id="no-semasa">${s.no_giliran ?? '-'}</div>`}
+        <div class="queue-number pp-no${s.no_giliran === null ? ' pp-kosong' : ''}" id="no-semasa">${s.no_giliran ?? '-'}</div>`}
         <p class="muted"><span id="jumlah-menunggu">${s.menunggu}</span>${t(lang, ' orang lagi dalam senarai menunggu')}</p>
         <p class="muted" id="pp-anggaran" style="${anggaranAwal ? '' : 'display:none;'}">${t(lang, 'Anggaran menunggu untuk nombor baharu: ')}<b id="pp-anggaran-nilai">${escapeHtml(anggaranAwal)}</b></p>
         <p class="pp-tadi" id="pp-tadi" style="${s.terdahulu.length ? '' : 'display:none;'}">${escapeHtml(L.tadi)}: <span id="pp-tadi-no">${s.terdahulu.map((n) => `<b>${n}</b>`).join('')}</span></p>
@@ -466,7 +473,7 @@ paparanRoute.get('/paparan', async (c) => {
         if (!gridEl) return;
         var h = '';
         for (var i = 0; i < senarai.length; i++) {
-          h += '<div class="pp-tile"><div class="pp-tile-label">' + kataBilik + (i + 1) + '</div><div class="pp-tile-no">' + (senarai[i] ? Number(senarai[i].no) : '-') + '</div></div>';
+          h += '<div class="pp-tile"><div class="pp-tile-label">' + kataBilik + (i + 1) + '</div><div class="pp-tile-no' + (senarai[i] ? '' : ' pp-kosong') + '">' + (senarai[i] ? Number(senarai[i].no) : '-') + '</div></div>';
         }
         gridEl.innerHTML = h;
       }
@@ -537,6 +544,10 @@ paparanRoute.get('/paparan', async (c) => {
           var t0 = tertunggak.p; tertunggak = null;
           diag('suara', 'main selepas aktif no=' + t0.no);
           mainkanSuara(t0).catch(function () {});
+        } else {
+          // Bunyi "ting" pendek sebagai ujian: jika anda dengar, speaker & Chrome berfungsi.
+          diag('suara', 'ting ujian');
+          loceng();
         }
         tertunggak = null;
       }
@@ -554,6 +565,10 @@ paparanRoute.get('/paparan', async (c) => {
           var wrapEl = document.querySelector('.pp-wrap');
           if (!wrapEl) return;
           var btnH = (btnAktif && btnAktif.style.display !== 'none') ? btnAktif.offsetHeight : 0;
+          // Tanda "-" (tiada nombor) kecil & malap; nombor sebenar kekal besar.
+          if (noSemasaEl) noSemasaEl.classList.toggle('pp-kosong', !/[0-9]/.test(noSemasaEl.textContent || ''));
+          var kt = document.querySelectorAll('.pp-tile-no');
+          for (var q = 0; q < kt.length; q++) kt[q].classList.toggle('pp-kosong', !/[0-9]/.test(kt[q].textContent || ''));
           // Satu bilik: satu nombor besar.
           if (noSemasaEl && noSemasaEl.offsetParent !== null) {
             noSemasaEl.style.fontSize = '';
@@ -580,6 +595,7 @@ paparanRoute.get('/paparan', async (c) => {
             var minS = 1e9;
             for (i = 0; i < kotak.length; i++) {
               var k = kotak[i];
+              if (k.classList.contains('pp-kosong')) continue;   // kotak tanpa nombor ("-") tak mempengaruhi saiz nombor lain
               k.style.fontSize = '';
               var m0 = parseFloat(getComputedStyle(k).fontSize) || 112;
               var lamaK = Math.min(Math.max(56, window.innerWidth * 0.13), 128);
@@ -589,7 +605,7 @@ paparanRoute.get('/paparan', async (c) => {
               if (tk > ak && tk > 0) sk = Math.max(40, Math.floor(sk * ak / tk * 0.95));
               if (sk < minS) minS = sk;
             }
-            for (i = 0; i < kotak.length; i++) kotak[i].style.fontSize = minS + 'px';
+            if (minS < 1e9) for (i = 0; i < kotak.length; i++) kotak[i].style.fontSize = minS + 'px';
           }
         } catch (e) {}
       }
