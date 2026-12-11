@@ -4,6 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, getCookie, setCookie, clearCookie } from '../auth';
 import { MODUL, IZIN_LALAI, bolehLaluan, bolehModul, bacaIzin, simpanIzin, type Akses } from '../akses';
+import { jam24, tempohBertugas, minitBertugas, formatMinit, tarikhPendek, bulanSah } from '../hadir';
 import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
 import { TOKEN_MC_SAH } from '../pesanwa';
 import { ocrPerbelanjaan } from '../ocr';
@@ -330,15 +331,6 @@ adminRoute.get('/admin', async (c) => {
       try { await kiraBilikAuto(db); } catch { /* terbaik-usaha */ }
     }
   }
-  // Kotak pilihan "dijangka tiba" mesti tunjuk baki masa sebenar (pilihan
-  // terdekat) — bukan sentiasa "1 jam" — supaya selepas admin pilih 2 jam &
-  // simpan, kotak itu kekal "≈2 jam lagi" dan tak nampak seolah-olah berpatah balik.
-  const PILIHAN_JANGKAAN = [15, 30, 45, 60, 90, 120];
-  let pilihanDijangkaMinit = 60;
-  if (!tetapan.doktor_hadir && tetapan.doktor_dijangka_tiba) {
-    const baki = Math.max(0, (new Date(tetapan.doktor_dijangka_tiba).getTime() - Date.now()) / 60000);
-    pilihanDijangkaMinit = PILIHAN_JANGKAAN.reduce((a, b) => (Math.abs(b - baki) < Math.abs(a - baki) ? b : a));
-  }
   const sedang = dipanggil[0] as any;
   // Bilik rawatan. nBilik = 1 → tiada pilihan bilik, semua kekal seperti biasa.
   // 2–9 → Panggil minta pilih bilik dan semua pesakit sedang dilayan dipaparkan.
@@ -526,24 +518,7 @@ adminRoute.get('/admin', async (c) => {
 
     ${kadKehadiranSayaHtml(lang, rekodKehadiranSaya, tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null, rekodKehadiranSaya?.pemilik === true)}
 
-    <div class="card" style="border-left:4px solid ${tetapan.doktor_hadir ? 'var(--teal)' : 'var(--gold)'};">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-        <div>
-          <b>${t(lang, 'Kehadiran Doktor')}</b><br/>
-          <span class="badge ${tetapan.doktor_hadir ? 'badge-dipanggil' : 'badge-menunggu'}">${tetapan.doktor_hadir ? t(lang, 'Doktor Sudah Sampai') : t(lang, 'Doktor Belum Sampai')}</span>
-          ${!tetapan.doktor_hadir && tetapan.doktor_tiada_sejak ? `<span class="muted"> — ${t(lang, 'sejak ')}${new Date(tetapan.doktor_tiada_sejak).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</span>` : ''}
-          ${!tetapan.doktor_hadir && tetapan.doktor_dijangka_tiba ? `<br/><span class="muted">${t(lang, 'Dijangka tiba: ')}<b>${new Date(tetapan.doktor_dijangka_tiba).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' })}</b></span>` : ''}
-        </div>
-        ${tetapan.doktor_hadir ? '' : `<form method="post" action="/admin/doktor-hadir/hadir"><button type="submit" class="btn-secondary">${t(lang, 'Tandakan Doktor Sudah Sampai')}</button></form>`}
-      </div>
-      <form method="post" action="/admin/doktor-hadir/tiada" style="display:flex;gap:8px;align-items:center;flex-wrap:wrap;margin-top:${tetapan.doktor_hadir ? '0' : '10px'};">
-        <select name="dijangka_minit" style="flex:1;min-width:140px;">
-          ${[[15, '≈15 minit lagi'], [30, '≈30 minit lagi'], [45, '≈45 minit lagi'], [60, '≈1 jam lagi'], [90, '≈1 jam 30 minit lagi'], [120, '≈2 jam lagi']]
-            .map(([m, label]) => `<option value="${m}"${m === pilihanDijangkaMinit ? ' selected' : ''}>${t(lang, label as string)}</option>`).join('')}
-        </select>
-        <button type="submit" class="btn-secondary">${tetapan.doktor_hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Kemaskini Jangkaan Tiba')}</button>
-      </form>
-    </div>
+    ${kadStatusDoktorHtml(lang, tetapan)}
 
     ${kadDoktorBilik}
 
@@ -779,6 +754,42 @@ async function catatDoktorPemanggil(c: any, db: any, giliranId: string): Promise
     // Pemanggil tak dikenali — borang bayaran/MC akan jatuh balik ke cadangan lain.
   }
 }
+
+// Pilihan "dijangka tiba": kotak mesti tunjuk baki masa sebenar (pilihan terdekat), bukan
+// sentiasa "1 jam", supaya selepas admin pilih 2 jam dan simpan, kotak kekal "≈2 jam lagi".
+const PILIHAN_JANGKAAN: Array<[number, string]> = [[15, '≈15 minit lagi'], [30, '≈30 minit lagi'], [45, '≈45 minit lagi'], [60, '≈1 jam lagi'], [90, '≈1 jam 30 minit lagi'], [120, '≈2 jam lagi']];
+function pilihanJangkaanTerdekat(tetapan: any): number {
+  let dipilih = 60;
+  if (!tetapan.doktor_hadir && tetapan.doktor_dijangka_tiba) {
+    const baki = Math.max(0, (new Date(tetapan.doktor_dijangka_tiba).getTime() - Date.now()) / 60000);
+    dipilih = PILIHAN_JANGKAAN.reduce((a, [m]) => (Math.abs(m - baki) < Math.abs(a - baki) ? m : a), 60);
+  }
+  return dipilih;
+}
+
+// Halaman ini tiada muat semula automatik (papan pemuka muat semula tiap 20 saat dan akan
+// menetapkan semula pilihan yang sedang dibuat), jadi tetapan jangkaan dibuat di sini.
+adminRoute.get('/admin/doktor-hadir', async (c) => {
+  const tetapan = await getTetapan(c.env);
+  const lang = getLang(c);
+  const hadir = tetapan.doktor_hadir === true;
+  const dipilih = pilihanJangkaanTerdekat(tetapan);
+  const body = `
+    <h1>${escapeHtml(tetapan.nama_klinik)}</h1>
+    <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
+    ${kadStatusDoktorHtml(lang, tetapan, false)}
+    <div class="card">
+      <h2 style="margin-top:0;">${hadir ? t(lang, 'Doktor lewat hari ini?') : t(lang, 'Tukar jangkaan masa tiba')}</h2>
+      <form method="post" action="/admin/doktor-hadir/tiada">
+        <label>${t(lang, 'Doktor dijangka tiba dalam')}</label>
+        <select name="dijangka_minit">
+          ${PILIHAN_JANGKAAN.map(([m, label]) => `<option value="${m}"${m === dipilih ? ' selected' : ''}>${t(lang, label)}</option>`).join('')}
+        </select>
+        <button type="submit" class="btn hadir-btn">${hadir ? t(lang, 'Tandakan Doktor Belum Sampai') : t(lang, 'Kemaskini Jangkaan Tiba')}</button>
+      </form>
+    </div>`;
+  return c.html(page({ title: t(lang, 'Status Doktor'), appName: tetapan.nama_klinik, logoUrl: tetapan.logo_url, body, lang, langToggleHtml: butangTukarBahasa(lang, c.req.path) }));
+});
 
 // Togol status kehadiran doktor — bila ditandakan "tiada", notis dipaparkan
 // di laman pelanggan (borang daftar & skrin tiket/status) supaya pesakit
@@ -2141,46 +2152,105 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const tetapan = await getTetapan(c.env);
   const lang = getLang(c);
   const db = sql(c.env);
+  const akses = await dapatAkses(c);
+  const pengguna = await kenaliPengguna(c, db);
 
   const tarikhSemasa = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' }).format(new Date());
   const tarikhQuery = (c.req.query('tarikh') || '').trim();
   const tarikh = /^\d{4}-\d{2}-\d{2}$/.test(tarikhQuery) ? tarikhQuery : tarikhSemasa;
   const isHariIni = tarikh === tarikhSemasa;
+  const bulan = bulanSah(c.req.query('bulan'), tarikhSemasa.slice(0, 7));
   const ralat = c.req.query('ralat');
   const lokasiDitetapkan = tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null;
 
   const staffAktif = await db`SELECT id, nama FROM admin_staff WHERE aktif = true ORDER BY nama ASC`;
-  const rekod = await db`SELECT nama_staff, masa_masuk, masa_keluar, masuk_lat, masuk_lng, keluar_lat, keluar_lng FROM kehadiran WHERE tarikh = ${tarikh}`;
-  const rekodMap = new Map(rekod.map((r: any) => [r.nama_staff, r]));
-
   const senaraiOrang = [{ id: '', nama: NAMA_ADMIN_UTAMA, papar: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string, papar: s.nama as string }))];
-  const fmtMasa = (tm: any) => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
-  const badgeGps = (lat: any) => lat !== null && lat !== undefined ? ' <span class="muted">&#128205;GPS</span>' : '';
+  // Rekod bulanan: admin utama dan doktor boleh lihat semua orang (atau tapis satu nama); staf biasa hanya rekod sendiri.
+  const lihatSemua = akses.penuh === true;
+  const namaTapis = lihatSemua ? (c.req.query('nama') || '').trim().slice(0, 100) : (pengguna?.nama || '');
+  const mulaBulan = `${bulan}-01`;
+  const [rekod, rekodBulan] = await Promise.all([
+    db`SELECT nama_staff, masa_masuk, masa_keluar FROM kehadiran WHERE tarikh = ${tarikh}`,
+    db`SELECT tarikh::text AS tarikh, nama_staff, masa_masuk, masa_keluar FROM kehadiran
+       WHERE tarikh >= ${mulaBulan}::date AND tarikh < (${mulaBulan}::date + interval '1 month')::date
+         AND (${namaTapis}::text = '' OR nama_staff = ${namaTapis}::text)
+       ORDER BY tarikh DESC, nama_staff ASC, masa_masuk DESC LIMIT 600`,
+  ]);
+  const rekodMap = new Map((rekod as any[]).map((r: any) => [r.nama_staff, r]));
 
   const formGps = (label: 'Masuk' | 'Keluar', action: string, extraHidden: string) => `
     <form method="post" action="${action}" class="form-gps" style="display:inline;">
       ${extraHidden}
       <input type="hidden" name="lat" class="input-lat" />
       <input type="hidden" name="lng" class="input-lng" />
-      <button type="button" data-label-asal="${t(lang, label)}" onclick="hantarKehadiran(this)">${t(lang, label)}</button>
+      <button type="button" data-label-asal="${t(lang, label)}" onclick="hantarKehadiran(this)" style="margin:0;padding:9px 18px;">${t(lang, label)}</button>
     </form>`;
 
   const senarai = senaraiOrang.map((o) => {
     const r: any = rekodMap.get(o.nama);
-    let status: string;
-    if (!r || !r.masa_masuk) {
-      status = isHariIni
+    const masuk = r?.masa_masuk || null;
+    const keluar = r?.masa_keluar || null;
+    let aksi: string;
+    if (!masuk) {
+      aksi = isHariIni
         ? (lokasiDitetapkan
             ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
             : `<span class="muted">${t(lang, 'Lokasi klinik belum ditetapkan')}</span>`)
         : `<span class="muted">${t(lang, 'Tiada rekod')}</span>`;
-    } else if (!r.masa_keluar) {
-      status = `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)}</span>` + (isHariIni && lokasiDitetapkan ? ' ' + formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : '');
+    } else if (!keluar) {
+      aksi = isHariIni
+        ? (lokasiDitetapkan ? formGps('Keluar', `/admin/kehadiran/keluar?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" />`) : `<span class="badge badge-dipanggil">${t(lang, 'Sedang bertugas')}</span>`)
+        : `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>`;
     } else {
-      status = `<span class="badge badge-selesai">${fmtMasa(r.masa_masuk)}${badgeGps(r.masuk_lat)} &ndash; ${fmtMasa(r.masa_keluar)}${badgeGps(r.keluar_lat)}</span>`;
+      aksi = `<span class="badge badge-selesai">&#10003; ${t(lang, 'Lengkap')}</span>`;
     }
-    return `<div class="row"><span>${escapeHtml(o.papar)}</span><span>${status}</span></div>`;
+    return `<div class="hadir-orang">
+      <div class="hadir-kepala" style="margin-bottom:6px;"><b>${escapeHtml(o.papar)}</b>${aksi}</div>
+      ${petakHadirHtml(lang, masuk, keluar, true)}
+    </div>`;
   }).join('');
+
+  // Pautan dengan parameter semasa dikekalkan (tarikh, bulan, nama) supaya menukar satu tidak menetapkan semula yang lain.
+  const pautan = (ganti: Record<string, string>): string => {
+    const q = new URLSearchParams({ tarikh, bulan, ...(lihatSemua && namaTapis ? { nama: namaTapis } : {}), ...ganti });
+    if (!q.get('nama')) q.delete('nama');
+    return '/admin/kehadiran?' + q.toString();
+  };
+  const sembunyi = (...kunci: string[]) => kunci.map((k) => {
+    const nilai = k === 'tarikh' ? tarikh : k === 'bulan' ? bulan : namaTapis;
+    return k === 'nama' && !lihatSemua ? '' : (nilai ? `<input type="hidden" name="${k}" value="${escapeHtml(nilai)}" />` : '');
+  }).join('');
+
+  // ---- rekod bulanan
+  const baris = rekodBulan as any[];
+  const banyakNama = new Set(baris.map((r) => r.nama_staff)).size > 1;
+  const jumlah = new Map<string, { hari: number; minit: number }>();
+  for (const r of baris) {
+    const j = jumlah.get(r.nama_staff) || { hari: 0, minit: 0 };
+    j.hari += 1;
+    j.minit += minitBertugas(r.masa_masuk, r.masa_keluar) || 0;
+    jumlah.set(r.nama_staff, j);
+  }
+  const namaPapar = (n: string) => (n === NAMA_ADMIN_UTAMA ? t(lang, 'Admin Utama') : n);
+  const jadual = baris.length
+    ? `<table class="hadir-jadual">
+        <thead><tr><th>${t(lang, 'Tarikh')}</th>${banyakNama ? `<th>${t(lang, 'Nama')}</th>` : ''}<th>${t(lang, 'Masuk')}</th><th>${t(lang, 'Keluar')}</th><th>${t(lang, 'Tempoh')}</th></tr></thead>
+        <tbody>${baris.map((r) => {
+          const masihBuka = r.masa_masuk && !r.masa_keluar;
+          const lepas = r.tarikh < tarikhSemasa;
+          return `<tr>
+            <td>${tarikhPendek(r.tarikh, lang)}</td>
+            ${banyakNama ? `<td>${escapeHtml(namaPapar(r.nama_staff))}</td>` : ''}
+            <td><b>${jam24(r.masa_masuk) || '&ndash;'}</b></td>
+            <td>${r.masa_keluar ? `<b>${jam24(r.masa_keluar)}</b>` : (masihBuka && lepas ? `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>` : '&ndash;')}</td>
+            <td>${r.masa_keluar ? tempohBertugas(r.masa_masuk, r.masa_keluar) : (masihBuka && !lepas ? tempohBertugas(r.masa_masuk, null) : '&ndash;')}</td>
+          </tr>`;
+        }).join('')}</tbody>
+      </table>
+      <h3 style="margin:16px 0 4px;font-size:.95rem;">${t(lang, 'Jumlah bulan ini')}</h3>
+      ${[...jumlah.entries()].map(([nama, j]) => `<div class="row"><span>${escapeHtml(namaPapar(nama))}</span><span><b>${j.hari}</b> ${t(lang, 'hari')} &middot; <b>${formatMinit(j.minit)}</b></span></div>`).join('')}
+      <p class="muted" style="margin:8px 0 0;font-size:.8rem;">${t(lang, 'Jumlah jam hanya dikira bagi hari yang ada waktu Masuk dan Keluar.')}</p>`
+    : `<p class="muted">${t(lang, 'Tiada rekod kehadiran bagi bulan ini.')}</p>`;
 
   const mesejRalat: Record<string, string> = {
     tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
@@ -2193,13 +2263,31 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     <p class="top-link"><a href="/admin">${t(lang, 'Kembali')}</a></p>
     ${ralat && mesejRalat[ralat] ? `<p style="color:var(--danger);">${mesejRalat[ralat]}</p>` : ''}
     <div class="card">
-      <h2>${t(lang, 'Kehadiran Staff')}</h2>
+      <h2 style="margin-top:0;">${t(lang, 'Kehadiran Staff')}</h2>
       <p class="muted">${lokasiDitetapkan ? `${t(lang, 'Kehadiran disahkan guna GPS — staff mesti berada dalam ')}${tetapan.radius_meter}${t(lang, 'm dari klinik.')}` : `${t(lang, 'Lokasi klinik belum ditetapkan — staff TIDAK BOLEH tanda kehadiran sehingga admin tetapkan lokasi GPS klinik di')} <a href="/admin/tetapan">${t(lang, 'Tetapan Klinik')}</a>.`}</p>
-      <form method="get" action="/admin/kehadiran" style="margin-bottom:10px;">
-        <label>${t(lang, 'Tarikh')}</label>
-        <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
-      </form>
+      <div class="hadir-tarikh">
+        <a class="btn btn-secondary" href="${pautan({ tarikh: tambahHari(tarikh, -1) })}" aria-label="${t(lang, 'Hari sebelum')}">&lsaquo;</a>
+        <form method="get" action="/admin/kehadiran">
+          ${sembunyi('bulan', 'nama')}
+          <input name="tarikh" type="date" value="${tarikh}" onchange="this.form.submit()" />
+        </form>
+        <a class="btn btn-secondary" href="${pautan({ tarikh: tambahHari(tarikh, 1) })}" aria-label="${t(lang, 'Hari berikut')}">&rsaquo;</a>
+      </div>
+      <p style="margin:0 0 10px;"><b>${tarikhPendek(tarikh, lang)} ${tarikh.slice(0, 4)}</b>${isHariIni ? '' : ` &nbsp;<a href="${pautan({ tarikh: tarikhSemasa })}">${t(lang, 'Hari ini')}</a>`}</p>
       ${senarai}
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0;">${t(lang, 'Rekod Bulanan')}</h2>
+      <p class="muted">${t(lang, 'Tarikh, waktu masuk, waktu keluar dan tempoh bertugas.')}${lihatSemua ? '' : ` ${t(lang, 'Hanya rekod anda.')}`}</p>
+      <form method="get" action="/admin/kehadiran" class="hadir-penapis">
+        ${sembunyi('tarikh')}
+        <input name="bulan" type="month" value="${bulan}" onchange="this.form.submit()" />
+        ${lihatSemua ? `<select name="nama" onchange="this.form.submit()">
+          <option value="">${t(lang, 'Semua staf')}</option>
+          ${senaraiOrang.map((o) => `<option value="${escapeHtml(o.nama)}"${o.nama === namaTapis ? ' selected' : ''}>${escapeHtml(o.papar)}</option>`).join('')}
+        </select>` : ''}
+      </form>
+      ${jadual}
     </div>
     <script>
       function hantarKehadiran(btn) {
@@ -2311,34 +2399,63 @@ function maksPilihanBilik(tetapan: any, auto: boolean): number {
   return auto ? Math.min(BILIK_MAKS, Math.max(n + 1, 2)) : n;
 }
 
-const fmtMasaHadir = (tm: any): string => tm ? new Date(tm).toLocaleTimeString('ms-MY', { hour: '2-digit', minute: '2-digit', timeZone: 'Asia/Kuala_Lumpur' }) : '';
 type RekodSaya = { masa_masuk: any; masa_keluar: any; pemilik?: boolean } | null | undefined;
 const tindakanSeterusnya = (r: RekodSaya): 'masuk' | 'keluar' | null => (!r || !r.masa_masuk ? 'masuk' : (!r.masa_keluar ? 'keluar' : null));
 
-// Kad ringkas di papan pemuka: status hari ini + satu butang menuju halaman "Kehadiran Saya".
+// Tiga petak: Masuk, Keluar, Tempoh bertugas. Waktu 24 jam supaya tidak keliru (17:33, bukan "05:33 PTG").
+function petakHadirHtml(lang: Lang, masuk: any, keluar: any, kecil = false): string {
+  const kosong = '<b class="hadir-masa hadir-kosong">&ndash;</b>';
+  const tempoh = masuk ? tempohBertugas(masuk, keluar) : '';
+  return `<div class="hadir-petak${kecil ? ' hadir-petak-kecil' : ''}">
+      <div><span class="hadir-label">${t(lang, 'Masuk')}</span>${masuk ? `<b class="hadir-masa">${jam24(masuk)}</b>` : kosong}</div>
+      <div><span class="hadir-label">${t(lang, 'Keluar')}</span>${keluar ? `<b class="hadir-masa">${jam24(keluar)}</b>` : kosong}</div>
+      <div><span class="hadir-label">${t(lang, 'Tempoh')}</span>${tempoh ? `<b class="hadir-masa hadir-masa-kecil">${tempoh}</b>` : kosong}</div>
+    </div>`;
+}
+
+// Kad di papan pemuka: tarikh, waktu Masuk, waktu Keluar, tempoh, dan satu butang menuju halaman "Kehadiran Saya".
 function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolean, pemilik: boolean): string {
   const tindakan = tindakanSeterusnya(r);
   const lencana = tindakan === 'masuk'
     ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
     : tindakan === 'keluar'
-      ? `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasaHadir(r!.masa_masuk)}</span>`
-      : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(r!.masa_masuk)} &ndash; ${fmtMasaHadir(r!.masa_keluar)}</span>`;
+      ? `<span class="badge badge-dipanggil">${t(lang, 'Sedang bertugas')}</span>`
+      : `<span class="badge badge-selesai">&#10003; ${t(lang, 'Selesai hari ini')}</span>`;
   // Lokasi klinik belum ditetapkan: admin utama dapat butang terus ke halaman tetapkan lokasi;
   // staf diminta hubungi admin utama (hanya admin utama boleh tetapkan).
   const butang = !lokasiDitetapkan
     ? (pemilik
-      ? `<a class="btn" href="/admin/kehadiran/lokasi" style="margin:0;padding:14px 22px;font-size:1.05rem;">${t(lang, 'Tetapkan Lokasi Klinik')}</a>`
-      : `<span class="muted" style="font-size:.8rem;">${t(lang, 'Lokasi klinik belum ditetapkan. Minta admin utama tetapkan.')}</span>`)
+      ? `<a class="btn hadir-btn" href="/admin/kehadiran/lokasi">${t(lang, 'Tetapkan Lokasi Klinik')}</a>`
+      : `<p class="muted" style="font-size:.8rem;margin:10px 0 0;">${t(lang, 'Lokasi klinik belum ditetapkan. Minta admin utama tetapkan.')}</p>`)
     : tindakan
-      ? `<a class="btn" href="/admin/kehadiran/saya" style="margin:0;padding:14px 22px;font-size:1.05rem;">${tindakan === 'masuk' ? t(lang, 'Tanda Masuk') : t(lang, 'Tanda Keluar')}</a>`
+      ? `<a class="btn hadir-btn" href="/admin/kehadiran/saya">${tindakan === 'masuk' ? t(lang, 'Tanda Masuk') : t(lang, 'Tanda Keluar')}</a>`
       : '';
   return `
     <div class="card" id="kehadiran-saya" style="border-left:4px solid var(--brand);">
-      <div style="display:flex;align-items:center;justify-content:space-between;gap:12px;flex-wrap:wrap;">
-        <div><b>${t(lang, 'Kehadiran Saya')}</b><br/>${lencana}</div>
-        ${butang}
-      </div>
+      <div class="hadir-kepala"><b>${t(lang, 'Kehadiran Saya')}</b>${lencana}</div>
+      <div class="muted" style="margin-bottom:8px;">${tarikhMalaysiaPenuh()}</div>
+      ${petakHadirHtml(lang, r?.masa_masuk, r?.masa_keluar)}
+      ${butang}
       ${!lokasiDitetapkan && pemilik ? `<p class="muted" style="font-size:.8rem;margin:10px 0 0;">${t(lang, 'Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.')}</p>` : ''}
+    </div>`;
+}
+
+// Status doktor untuk pesakit (notis "doktor belum sampai" pada borang dan tiket). Berasingan daripada
+// kehadiran staf supaya tidak keliru. pautan=false pada halaman tetapannya sendiri.
+function kadStatusDoktorHtml(lang: Lang, tetapan: any, pautan = true): string {
+  const hadir = tetapan.doktor_hadir === true;
+  const sejak = !hadir && tetapan.doktor_tiada_sejak ? jam24(tetapan.doktor_tiada_sejak) : '';
+  const jangka = !hadir && tetapan.doktor_dijangka_tiba ? jam24(tetapan.doktor_dijangka_tiba) : '';
+  const lewat = !hadir && !!tetapan.doktor_dijangka_tiba && new Date(tetapan.doktor_dijangka_tiba).getTime() < Date.now();
+  const masa = [sejak ? `<span class="muted">${t(lang, 'Sejak')}</span> <b>${sejak}</b>` : '', jangka ? `<span class="muted">${t(lang, 'Dijangka tiba')}</span> <b>${jangka}</b>` : ''].filter(Boolean).join(' &nbsp;&middot;&nbsp; ');
+  return `
+    <div class="card" style="border-left:4px solid ${hadir ? 'var(--teal)' : 'var(--gold)'};">
+      <div class="hadir-kepala"><b>${t(lang, 'Status Doktor')}</b><span class="badge ${hadir ? 'badge-dipanggil' : 'badge-menunggu'}">${hadir ? t(lang, 'Doktor Sudah Sampai') : t(lang, 'Doktor Belum Sampai')}</span></div>
+      ${masa ? `<p style="margin:0 0 4px;">${masa}</p>` : ''}
+      ${lewat ? `<p class="hadir-lewat">${t(lang, 'Jangkaan tiba sudah lepas. Kemaskini jangkaan atau tandakan doktor sudah sampai.')}</p>` : ''}
+      <p class="muted" style="margin:4px 0 0;">${t(lang, 'Pesakit nampak notis di tiket jika doktor belum sampai.')}</p>
+      ${hadir ? '' : `<form method="post" action="/admin/doktor-hadir/hadir"><button type="submit" class="btn hadir-btn">${t(lang, 'Tandakan Doktor Sudah Sampai')}</button></form>`}
+      ${pautan ? `<p style="margin:12px 0 0;"><a href="/admin/doktor-hadir">${hadir ? t(lang, 'Doktor lewat hari ini? Tandakan belum sampai') : t(lang, 'Tukar jangkaan masa tiba')} &rsaquo;</a></p>` : ''}
     </div>`;
 }
 
@@ -2482,8 +2599,8 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
   const status = tindakan === 'masuk'
     ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>`
     : tindakan === 'keluar'
-      ? `<span class="badge badge-dipanggil">${t(lang, 'Masuk')} ${fmtMasaHadir(rekod!.masa_masuk)}</span>`
-      : `<span class="badge badge-selesai">&#10003; ${fmtMasaHadir(rekod!.masa_masuk)} &ndash; ${fmtMasaHadir(rekod!.masa_keluar)}</span>`;
+      ? `<span class="badge badge-dipanggil">${t(lang, 'Sedang bertugas')}</span>`
+      : `<span class="badge badge-selesai">&#10003; ${t(lang, 'Selesai hari ini')}</span>`;
 
   const butangUtama = !lokasiDitetapkan
     ? `<p style="color:var(--danger);font-weight:700;">${pengguna.staffId === null ? t(lang, 'Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.') : mesejRalat.lokasi_belum_ditetapkan}</p>`
@@ -2560,7 +2677,8 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
       <h2 style="margin-top:0;">${t(lang, 'Kehadiran Saya')}</h2>
       <p style="font-size:1.15rem;margin:4px 0;"><b>${escapeHtml(pengguna.staffId === null ? t(lang, 'Admin Utama') : pengguna.nama)}</b></p>
       <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh()}</p>
-      <p style="margin:0 0 12px;">${status}</p>
+      <p style="margin:0 0 10px;">${status}</p>
+      ${petakHadirHtml(lang, rekod?.masa_masuk, rekod?.masa_keluar)}
       ${butangUtama}
     </div>
     ${kadBilikDoktor}

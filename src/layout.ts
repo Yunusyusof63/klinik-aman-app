@@ -66,6 +66,30 @@ export function baseStyles(): string {
     .badge-menunggu { background:var(--gold-pale); color:var(--gold); }
     .badge-dipanggil { background:var(--teal-pale); color:var(--teal); }
     .badge-selesai { background:var(--brand-pale); color:var(--brand); }
+
+    /* Kehadiran: kepala kad, petak Masuk/Keluar/Tempoh, jadual rekod */
+    .hadir-kepala { display:flex; align-items:center; justify-content:space-between; gap:8px; flex-wrap:wrap; margin-bottom:4px; }
+    .hadir-petak { display:grid; grid-template-columns:1fr 1fr 1.15fr; gap:8px; margin:4px 0; }
+    .hadir-petak > div { background:var(--brand-pale); border-radius:12px; padding:10px 6px; text-align:center; min-width:0; }
+    .hadir-label { display:block; font-size:.74rem; font-weight:700; color:var(--muted); margin-bottom:2px; }
+    .hadir-masa { display:block; font-size:1.4rem; font-weight:800; color:var(--brand-dark); letter-spacing:-.01em; line-height:1.2; }
+    .hadir-masa-kecil { font-size:1.05rem; padding-top:.2rem; }
+    .hadir-kosong { color:var(--muted); font-weight:600; }
+    .hadir-petak-kecil > div { padding:7px 4px; }
+    .hadir-petak-kecil .hadir-masa { font-size:1.15rem; }
+    .hadir-petak-kecil .hadir-masa-kecil { font-size:.95rem; padding-top:.1rem; }
+    .hadir-btn { display:block; width:100%; box-sizing:border-box; margin:12px 0 0; padding:14px 12px; font-size:1.05rem; }
+    .hadir-lewat { color:var(--danger); font-weight:700; font-size:.85rem; margin:4px 0; }
+    .hadir-orang { padding:12px 0; border-bottom:1px solid var(--line); }
+    .hadir-tarikh { display:flex; gap:8px; align-items:center; margin:4px 0 10px; }
+    .hadir-tarikh form { flex:1; margin:0; }
+    .hadir-tarikh input { margin:0; }
+    .hadir-tarikh .btn { margin:0; padding:9px 16px; font-size:1.2rem; line-height:1; }
+    .hadir-penapis { display:flex; gap:8px; flex-wrap:wrap; margin:0 0 10px; }
+    .hadir-penapis input, .hadir-penapis select { flex:1; min-width:140px; margin:0; }
+    .hadir-jadual { width:100%; border-collapse:collapse; font-size:.88rem; }
+    .hadir-jadual th { text-align:left; font-size:.72rem; color:var(--muted); font-weight:700; padding:6px 4px; border-bottom:2px solid var(--line); }
+    .hadir-jadual td { padding:8px 4px; border-bottom:1px solid var(--line); vertical-align:top; }
     @keyframes kelip-merah { 0%, 100% { opacity:1; } 50% { opacity:0.25; } }
     .notis-kelip { animation: kelip-merah 1s infinite; color:var(--danger); font-weight:700; }
     .countdown { display:flex; gap:8px; justify-content:center; text-align:center; margin:10px 0; }
