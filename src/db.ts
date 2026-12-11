@@ -39,5 +39,31 @@ export type TetapanKlinik = {
 export async function getTetapan(env: Env): Promise<TetapanKlinik> {
   const db = sql(env);
   const rows = await db`SELECT nama_klinik, alamat, no_telefon, logo_url, logo_pdf_url, nama_doktor, no_pendaftaran_klinik, lokasi_lat, lokasi_lng, radius_meter, qr_bayaran_url, doktor_hadir, doktor_tiada_sejak, doktor_dijangka_tiba, tandatangan_doktor_url, cop_klinik_url, bilangan_bilik, bilik_auto, minit_seorang FROM tetapan_klinik WHERE id = 1`;
-  return rows[0] as TetapanKlinik;
+  const t = rows[0] as TetapanKlinik;
+  if (t && doktorLewatHariLepas(t)) {
+    // Hari klinik baharu: tanda "Doktor Belum Sampai" yang dibiarkan semalam dilaraskan kembali kepada "Sudah Sampai"
+    // supaya pesakit tidak nampak notis lewat yang basi. Syarat dalam SQL menjamin hanya tanda sebelum hari ini
+    // (waktu Malaysia) yang dilaraskan; jika UPDATE gagal, paparan tetap betul untuk permintaan ini.
+    t.doktor_hadir = true;
+    t.doktor_tiada_sejak = null;
+    t.doktor_dijangka_tiba = null;
+    try {
+      await db`UPDATE tetapan_klinik SET doktor_hadir = true, doktor_tiada_sejak = NULL, doktor_dijangka_tiba = NULL
+               WHERE id = 1 AND doktor_hadir = false AND doktor_tiada_sejak IS NOT NULL
+                 AND doktor_tiada_sejak < (date_trunc('day', now() AT TIME ZONE 'Asia/Kuala_Lumpur') AT TIME ZONE 'Asia/Kuala_Lumpur')`;
+    } catch {
+      /* dilaras semula pada permintaan seterusnya */
+    }
+  }
+  return t;
+}
+
+const FORMAT_HARI_MY = new Intl.DateTimeFormat('en-CA', { timeZone: 'Asia/Kuala_Lumpur', year: 'numeric', month: '2-digit', day: '2-digit' });
+
+// Doktor ditanda "belum sampai" pada hari kalendar Malaysia yang sudah lepas (bukan hari ini)?
+export function doktorLewatHariLepas(t: { doktor_hadir: boolean; doktor_tiada_sejak: string | null }, kini: Date = new Date()): boolean {
+  if (t.doktor_hadir !== false || !t.doktor_tiada_sejak) return false;
+  const sejak = new Date(t.doktor_tiada_sejak);
+  if (Number.isNaN(sejak.getTime())) return false;
+  return FORMAT_HARI_MY.format(sejak) < FORMAT_HARI_MY.format(kini);
 }
