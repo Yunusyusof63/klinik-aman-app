@@ -123,10 +123,14 @@ paparanRoute.get('/paparan', async (c) => {
       .pp-no { font-size: clamp(14rem, 76vw, 44rem); line-height: 1; margin: 6px 0; white-space: nowrap; }
       /* Tulisan Melayu di skrin ini 50% lebih besar (asal: .muted .9rem, .pp-tadi 1.3rem/1.6rem, label bilik, teks panggilan). */
       .pp-wrap .muted { font-size: 1.35rem; margin: 8px 0; }
-      .pp-tadi { font-size: 1.95rem; color: var(--muted); margin: 6px 0 0; }
-      .pp-tadi b { color: var(--ink); font-size: 2.4rem; margin: 0 8px; }
+      /* Nama klinik (MyKlinik) & rekod nombor yang baru dipanggil: 100% (2x) lebih besar daripada sebelum ini. */
+      .pp-wrap h1 { font-size: 2.9rem; line-height: 1.1; margin: 0 0 4px; }
+      /* Jimat ruang menegak supaya nombor besar + nama klinik + rekod tadi muat satu skrin TV (ruang bawah tak perlu; butang bunyi dikira oleh skrip). */
+      .wrap { padding-bottom: 8px; }
+      .pp-tadi { font-size: 3.9rem; line-height: 1.1; color: var(--muted); margin: 4px 0 0; }
+      .pp-tadi b { color: var(--ink); font-size: 4.8rem; margin: 0 14px; display: inline-block; }
       #pp-putus { display: none; position: fixed; top: 0; left: 0; right: 0; background: #b3261e; color: #fff; text-align: center; padding: 8px; font-weight: 700; z-index: 70; }
-      #pp-aktif { position: fixed; left: 0; right: 0; bottom: 0; background: #AD7F1C; color: #fff; border: none; padding: 18px; font-size: clamp(1.25rem, 2.6vw, 2.6rem); font-weight: 700; z-index: 60; border-radius: 0; margin: 0; animation: pp-aktif-denyut 1.4s ease-in-out infinite; }
+      #pp-aktif { position: fixed; left: 0; right: 0; bottom: 0; background: #AD7F1C; color: #fff; border: none; padding: 14px; font-size: clamp(1.25rem, 2vw, 2.2rem); font-weight: 700; z-index: 60; border-radius: 0; margin: 0; animation: pp-aktif-denyut 1.4s ease-in-out infinite; }
       @keyframes pp-aktif-denyut { 0%, 100% { filter: none; } 50% { filter: brightness(1.35); } }
       #pp-senyap { display: none; position: absolute; left: 0; right: 0; bottom: 0; background: #b3261e; color: #fff; padding: 14px 16px; font-size: clamp(1.4rem, 3vw, 3rem); font-weight: 700; }
       #pp-panggil { display: none; position: fixed; inset: 0; background: #0b6b4d; color: #fff; z-index: 65; flex-direction: column; align-items: center; justify-content: center; text-align: center; padding: 16px; animation: pp-denyut 1s ease-in-out infinite; }
@@ -564,6 +568,9 @@ paparanRoute.get('/paparan', async (c) => {
             var tw = lebarTeks(noSemasaEl), av = noSemasaEl.clientWidth;
             if (tw > av && tw > 0) saiz = Math.max(48, Math.floor(saiz * av / tw * 0.95));
             noSemasaEl.style.fontSize = saiz + 'px';
+            // Semak sebenar: jika halaman masih lebih tinggi daripada skrin, kecilkan sebanyak lebihan itu (tidak lebih kecil daripada saiz lama).
+            var lebih = document.documentElement.scrollHeight - window.innerHeight;
+            if (lebih > 2 && saiz > lamaPx) { saiz = Math.max(lamaPx, Math.floor(saiz - lebih)); noSemasaEl.style.fontSize = saiz + 'px'; }
           }
           // Banyak bilik: semua kotak guna saiz yang sama (ikut nombor paling lebar).
           var kotak = document.querySelectorAll('.pp-tile-no');
