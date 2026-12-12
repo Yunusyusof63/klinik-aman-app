@@ -10,6 +10,7 @@ import { pembekalRoute } from './routes/pembekal';
 import { notifRoute } from './routes/notif';
 import { getLang, t, butangTukarBahasa } from './i18n';
 import { IKON_B64 } from './ikon';
+import { muatPercubaan, percubaanTamat, laluanBolehSelepasTamat, sepanduPercubaanHtml, halamanTamatPercubaan } from './percubaan';
 
 const app = new Hono<{ Bindings: Env }>();
 
@@ -19,6 +20,14 @@ const app = new Hono<{ Bindings: Env }>();
 // boleh simpan salinan lama /paparan dan /paparan/status, menyebabkan papan
 // paparan nampak "beku" walaupun kod & data di server dah terkini.
 app.use('*', async (c, next) => {
+  // Percubaan percuma: selepas tarikh tamat semua halaman dikunci (kecuali log masuk/keluar dan Sandaran Data).
+  const perc = await muatPercubaan(c.env);
+  if (perc && percubaanTamat(perc) && !laluanBolehSelepasTamat(c.req.path)) {
+    let namaKlinik = String(c.env.APP_NAME || 'MyKlinik');
+    try { namaKlinik = String((await getTetapan(c.env))?.nama_klinik || namaKlinik); } catch { /* guna nama lalai */ }
+    const html = halamanTamatPercubaan(getLang(c), perc, namaKlinik);
+    return c.html(html, 402, { 'Cache-Control': 'no-store, no-cache, must-revalidate' });
+  }
   await next();
   // Laman admin dipasang sebagai app berasingan ("MyKlinik Admin" — buka
   // terus ke /admin), jadi tukar pautan manifest pada HTML laman admin sahaja.
@@ -26,8 +35,9 @@ app.use('*', async (c, next) => {
     const html = await c.res.text();
     const hdr = new Headers(c.res.headers);
     hdr.delete('Content-Length'); // panjang berubah sedikit selepas tukar pautan
+    const sepandu = perc && c.req.path !== '/admin/login' ? sepanduPercubaanHtml(getLang(c), perc) : '';
     c.res = new Response(
-      html.replace('href="/manifest.webmanifest"', 'href="/manifest-admin.webmanifest"'),
+      html.replace('href="/manifest.webmanifest"', 'href="/manifest-admin.webmanifest"').replace('<body>', '<body>' + sepandu),
       { status: c.res.status, statusText: c.res.statusText, headers: hdr }
     );
   }

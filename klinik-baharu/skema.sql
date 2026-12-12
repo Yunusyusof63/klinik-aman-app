@@ -307,4 +307,31 @@ CREATE TABLE diag_paparan (
   ua text
 );
 
+-- ---------- Kehadiran staf berdaftar (halaman /hadir tanpa log masuk admin) ----------
+CREATE TABLE staf_hadir (
+  id serial PRIMARY KEY,
+  nama text NOT NULL,
+  no_telefon text NOT NULL,
+  aktif boolean NOT NULL DEFAULT true,
+  dicipta_pada timestamptz NOT NULL DEFAULT now()
+);
+CREATE UNIQUE INDEX staf_hadir_telefon_uniq ON staf_hadir (no_telefon);
+CREATE UNIQUE INDEX staf_hadir_nama_uniq ON staf_hadir (lower(nama));
+CREATE TABLE staf_hadir_peranti (
+  token_hash text PRIMARY KEY,
+  staf_id integer NOT NULL REFERENCES staf_hadir(id) ON DELETE CASCADE,
+  dicipta_pada timestamptz NOT NULL DEFAULT now()
+);
+CREATE INDEX staf_hadir_peranti_staf ON staf_hadir_peranti (staf_id);
+
+-- ---------- Percubaan percuma (kosong = klinik sebenar, tiada had) ----------
+-- Untuk klinik percubaan: INSERT INTO percubaan (tamat, hubungi) VALUES ('2027-01-11', '019-269 6865');
+-- Sambung tempoh: UPDATE percubaan SET tamat = '2027-02-11'. Selepas tarikh tamat semua halaman dikunci
+-- (kecuali log masuk dan Sandaran Data). Padam baris untuk membuang had.
+CREATE TABLE percubaan (
+  id integer PRIMARY KEY DEFAULT 1 CONSTRAINT percubaan_satu_baris CHECK (id = 1),
+  tamat date NOT NULL,
+  hubungi text NOT NULL DEFAULT ''
+);
+
 COMMIT;
