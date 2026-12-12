@@ -328,12 +328,15 @@ CREATE INDEX staf_hadir_peranti_staf ON staf_hadir_peranti (staf_id);
 
 -- ---------- Percubaan percuma (kosong = klinik sebenar, tiada had) ----------
 -- Untuk klinik percubaan: INSERT INTO percubaan (tamat, hubungi) VALUES ('2027-01-11', '019-269 6865');
--- Sambung tempoh: UPDATE percubaan SET tamat = '2027-02-11'. Selepas tarikh tamat semua halaman dikunci
--- (kecuali log masuk dan Sandaran Data). Padam baris untuk membuang had.
+-- lalu tetapkan kod rahsia pemilik sistem:  node buat-kod-pembekal.mjs "KodRahsia"  (jalankan UPDATE yang dicetak).
+-- Tarikh tamat ditukar oleh pemilik sistem di halaman /percubaan (perlu kod rahsia), atau terus dengan
+-- UPDATE percubaan SET tamat = '2027-02-11'. Selepas tarikh tamat semua halaman dikunci (kecuali log masuk,
+-- Sandaran Data dan /percubaan). Padam baris (atau butang "Jadikan klinik tetap") untuk membuang had.
 CREATE TABLE percubaan (
   id integer PRIMARY KEY DEFAULT 1 CONSTRAINT percubaan_satu_baris CHECK (id = 1),
   tamat date NOT NULL,
-  hubungi text NOT NULL DEFAULT ''
+  hubungi text NOT NULL DEFAULT '',
+  kod_hash text                              -- hash kod rahsia pemilik sistem (halaman /percubaan)
 );
 
 COMMIT;

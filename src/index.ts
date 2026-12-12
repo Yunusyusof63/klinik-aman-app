@@ -6,6 +6,7 @@ import { giliranRoute } from './routes/giliran';
 import { paparanRoute } from './routes/paparan';
 import { adminRoute } from './routes/admin';
 import { hadirRoute } from './routes/hadirstaf';
+import { percubaanRoute } from './routes/percubaan';
 import { pembekalRoute } from './routes/pembekal';
 import { notifRoute } from './routes/notif';
 import { getLang, t, butangTukarBahasa } from './i18n';
@@ -135,6 +136,7 @@ app.route('/', notifRoute);
 app.route('/', giliranRoute);
 app.route('/', paparanRoute);
 app.route('/', hadirRoute);
+app.route('/', percubaanRoute);
 app.route('/', adminRoute);
 app.route('/', pembekalRoute);
 

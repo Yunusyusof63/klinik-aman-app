@@ -14,6 +14,12 @@ export type Percubaan = { tamat: string; hubungi: string } | null;
 const TTL_LALAI_MS = 60000;
 let cache: { at: number; v: Percubaan } | null = null;
 
+// Selepas tarikh diubah di /percubaan, buang salinan sementara supaya perubahan ketara serta-merta
+// (pada instans lain ia dikemas kini dalam masa kurang seminit).
+export function kosongkanCachePercubaan(): void {
+  cache = null;
+}
+
 export async function muatPercubaan(env: Env): Promise<Percubaan> {
   const kini = Date.now();
   const ttl = Number((globalThis as any).__percubaanTtlMs ?? TTL_LALAI_MS);
@@ -40,7 +46,7 @@ export const percubaanTamat = (p: Percubaan, hariIni: string = hariIniMy()) => !
 // Laluan yang masih boleh dicapai selepas tamat.
 export function laluanBolehSelepasTamat(path: string): boolean {
   return path === '/admin/login' || path === '/admin/logout' || path === '/admin/sandaran' || path.startsWith('/admin/sandaran/')
-    || path.startsWith('/ikon/') || path.startsWith('/bahasa/') || path === '/manifest.webmanifest' || path === '/manifest-admin.webmanifest';
+    || path === '/percubaan' || path.startsWith('/ikon/') || path.startsWith('/bahasa/') || path === '/manifest.webmanifest' || path === '/manifest-admin.webmanifest';
 }
 
 const BULAN = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
@@ -68,6 +74,7 @@ export function halamanTamatPercubaan(lang: Lang, p: NonNullable<Percubaan>, nam
       <p>${t(lang, 'Pentadbir klinik: untuk terus menggunakan sistem, sila hubungi')} <b>${escapeHtml(p.hubungi || '—')}</b>.</p>
       <p style="margin-top:16px;"><a class="btn btn-secondary" href="/admin/sandaran">${t(lang, 'Muat turun Sandaran Data')}</a></p>
       <p class="muted" style="font-size:.85rem;">${t(lang, 'Tamat pada')} ${escapeHtml(tarikhTamatPapar(p.tamat))}</p>
+      <p style="font-size:.8rem;margin:12px 0 0;"><a href="/percubaan" class="muted">${t(lang, 'Pemilik sistem: tukar tempoh percubaan')}</a></p>
     </div>`;
   return page({ title: t(lang, 'Tempoh percubaan tamat'), appName: namaKlinik, body, lang });
 }

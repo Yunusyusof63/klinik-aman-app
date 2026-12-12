@@ -21,6 +21,7 @@ import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
 import { pasangRoutePanel, muatPanelAktif, sahkanPanel } from './panel';
 import { skripUkurSaiz } from '../ukursaiz';
 import { pasangRouteHadirStaf, muatRosterAktif } from './hadirstaf';
+import { muatPercubaan, bakiHariPercubaan, tarikhTamatPapar } from '../percubaan';
 import { pasangRouteSusulan, muatTarikhSusulan, simpanTarikhSusulan, bacaTarikhSusulan } from './susulan';
 import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
@@ -3363,6 +3364,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
     token: ['ralat', t(lang, 'Telegram menolak token ini. Semak semula token daripada @BotFather.')],
     webhook: ['ralat', t(lang, 'Gagal pasang sambungan dengan Telegram. Cuba lagi sebentar lagi.')],
   };
+  const percubaan = await muatPercubaan(c.env);
   const noWaKlinik = await muatNoWaKlinik(sql(c.env));
   const waMesej: Record<string, [string, string]> = {
     ok: ['ok', t(lang, '✅ No. WhatsApp klinik disimpan.')],
@@ -3384,6 +3386,11 @@ adminRoute.get('/admin/tetapan', async (c) => {
       <p class="muted" style="margin:0 0 8px;">${t(lang, 'Daftar nama dan no. telefon staf supaya mereka boleh terus tekan Masuk / Keluar tanpa log masuk admin, dan melihat rekod kehadiran.')}</p>
       <a class="btn btn-secondary" href="/admin/tetapan/staf-hadir">${t(lang, 'Urus Staf Kehadiran')}</a>
     </div>
+    ${percubaan ? `<div class="card">
+      <h2 style="margin-top:0;">${t(lang, 'Percubaan Percuma')}</h2>
+      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Tamat pada')} <b>${escapeHtml(tarikhTamatPapar(percubaan.tamat))}</b> (${bakiHariPercubaan(percubaan.tamat) < 0 ? t(lang, 'sudah tamat') : `${t(lang, 'tinggal')} ${bakiHariPercubaan(percubaan.tamat)} ${t(lang, 'hari')}`}). ${t(lang, 'Tarikh hanya boleh ditukar oleh pemilik sistem dengan kod rahsia.')}</p>
+      <a class="btn btn-secondary" href="/percubaan">${t(lang, 'Pemilik sistem: tukar tempoh percubaan')}</a>
+    </div>` : ''}
     <div class="card">
       <form method="post" action="/admin/tetapan" enctype="multipart/form-data">
         <label>${t(lang, 'Nama Klinik')}</label>

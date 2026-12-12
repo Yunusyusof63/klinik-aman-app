@@ -23,6 +23,14 @@ async function pbkdf2Hex(password: string, saltHex: string): Promise<string> {
   return Array.from(new Uint8Array(bits)).map((b) => b.toString(16).padStart(2, '0')).join('');
 }
 
+// Semak rahsia (kod/kata laluan) terhadap hash "garam:hash" yang disimpan (kaedah sama dengan kata laluan admin).
+export async function semakHash(rahsia: string, disimpan: string): Promise<boolean> {
+  const [saltHex, hashHex] = String(disimpan || '').split(':');
+  if (!saltHex || !hashHex || saltHex.length % 2 !== 0 || !/^[0-9a-f]+$/i.test(saltHex)) return false;
+  const computed = await pbkdf2Hex(rahsia, saltHex);
+  return computed === hashHex;
+}
+
 export async function verifyAdminPassword(env: Env, password: string): Promise<boolean> {
   const db = sql(env);
   const rows = await db`SELECT kata_laluan_hash FROM admin_klinik ORDER BY id DESC LIMIT 1`;

@@ -36,8 +36,12 @@ lajur/jadual pada masa depan, kemas kini `skema.sql` serentak.
    `INSERT INTO percubaan (tamat, hubungi) VALUES ('2027-01-11', '019-269 6865');`
    Klinik boleh guna sehingga tarikh itu (termasuk hari tamat). Hari berikutnya semua halaman dikunci (kecuali log masuk
    dan Sandaran Data supaya mereka boleh muat turun data). Admin nampak jalur peringatan baki hari.
-   Sambung: `UPDATE percubaan SET tamat = '2027-02-11';` · Jadi pelanggan tetap: `DELETE FROM percubaan;`.
-   (Perubahan mengambil masa sehingga seminit kerana cache.)
+   Tetapkan **kod rahsia pemilik sistem** (hanya pemilik sistem tahu): `node buat-kod-pembekal.mjs "KodRahsia"` lalu jalankan
+   `UPDATE` yang dicetak. Dengan kod ini pemilik boleh menukar tarikh sendiri di `https://<domain>/percubaan` (30 hari dari
+   hari ini / sambung 30 hari / pilih tarikh / jadikan klinik tetap), walaupun klinik sudah dikunci. Klinik tidak boleh
+   menyambung sendiri tanpa kod. Pautan ke halaman ini ada di Tetapan (kad Percubaan Percuma) dan di halaman tamat.
+   Cara SQL (jika perlu): `UPDATE percubaan SET tamat = '2027-02-11';` · tetap: `DELETE FROM percubaan;`.
+   (Perubahan di instans lain mengambil masa sehingga seminit kerana cache.)
 6. **Log masuk pertama** — buka `https://<domain>/admin` → masukkan kata laluan langkah 2.
    Pergi **Tetapan Klinik**: isi nama klinik, alamat, telefon, logo, lokasi (untuk kehadiran staf),
    nombor WhatsApp klinik. Kunci notifikasi (VAPID) dijana sendiri oleh aplikasi pada kali pertama diperlukan.
