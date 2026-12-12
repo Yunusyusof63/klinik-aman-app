@@ -8,3 +8,26 @@ APP_NAME = "MyKlinik"
 
 [ai]
 binding = "AI"
+
+# ---- Klinik percubaan (Worker berasingan daripada repo yang sama; pangkalan data & alamat sendiri) ----
+# Nama Worker di Cloudflare = "klinik-aman-app-<env>"; arahan deploy di Workers Builds: npx wrangler deploy --env <env>
+# Rahsia DATABASE_URL ditetapkan di dashboard Worker itu (BUKAN di sini). workers.dev dimatikan; guna domain sendiri.
+[env.avani]
+workers_dev = false
+preview_urls = false
+
+[env.avani.vars]
+APP_NAME = "Avani Clinic"
+
+[env.avani.ai]
+binding = "AI"
+
+[env.tidental]
+workers_dev = false
+preview_urls = false
+
+[env.tidental.vars]
+APP_NAME = "Ti Dental Clinic"
+
+[env.tidental.ai]
+binding = "AI"
