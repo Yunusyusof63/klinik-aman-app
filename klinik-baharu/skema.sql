@@ -27,7 +27,9 @@ CREATE TABLE admin_staff (             -- akaun staf / doktor
   kata_laluan_hash text NOT NULL,
   aktif boolean NOT NULL DEFAULT true,
   dicipta_pada timestamptz NOT NULL DEFAULT now(),
-  doktor_id integer REFERENCES doktor(id) ON DELETE SET NULL
+  doktor_id integer REFERENCES doktor(id) ON DELETE SET NULL,
+  no_telefon text,   -- tidak digunakan lagi (kata laluan staf ditetapkan admin); dikekalkan supaya sama dengan produksi
+  izin text          -- bahagian yang dibenarkan untuk staf (senarai dipisah koma); NULL = lalai
 );
 
 CREATE TABLE admin_sesi (

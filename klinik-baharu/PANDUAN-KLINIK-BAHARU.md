@@ -20,15 +20,24 @@ lajur/jadual pada masa depan, kemas kini `skema.sql` serentak.
    `node klinik-baharu/buat-kata-laluan.mjs "KataLaluanKuat123"` → salin baris `INSERT INTO admin_klinik …`
    yang dicetak → jalankan di SQL Editor Neon klinik baharu. (Kata laluan tidak disimpan di mana-mana;
    hanya hash masuk ke pangkalan data.) Guna kata laluan lain daripada klinik lain.
-3. **GitHub** — salin repo ini ke repo baharu (Use this template / fork / salin fail).
-   Dalam repo baharu: ubah `name = "..."` dan `APP_NAME = "..."` dalam `wrangler.toml`
-   kepada nama Worker klinik baharu dan nama klinik.
+3. **Kod** — dua cara:
+   - **A (disyorkan untuk percubaan): guna repo YANG SAMA** (`klinik-aman-app`) untuk Worker baharu, supaya klinik
+     percubaan sentiasa dapat kemas kini terkini. Dalam langkah 4, sambung repo yang sama dan tetapkan
+     *Build → Deploy command* kepada `npx wrangler deploy --name <nama-worker> --var APP_NAME:"<Nama Klinik>"`.
+     (Jika Cloudflare enggan kerana nama Worker tidak sepadan dengan `wrangler.toml`, guna cara B.)
+   - **B: salin repo** ke repo baharu dan ubah `name = "..."` dan `APP_NAME = "..."` dalam `wrangler.toml`.
 4. **Cloudflare** — *Workers & Pages → Create → Import a repository* → pilih repo baharu
    (branch `main`). Selepas Worker wujud: *Settings → Variables and Secrets* → tambah **secret**
    `DATABASE_URL` = *connection string* projek Neon klinik baharu (pilih yang "pooled"/biasa dari Neon;
    jangan guna connection string klinik lain). Pengikatan AI (`[ai]`) sudah ada dalam `wrangler.toml`.
 5. **Domain** — *Settings → Domains & Routes → Add → Custom domain* → masukkan subdomain klinik.
    Matikan `workers.dev` jika dipaparkan. Tunggu sijil SSL aktif (beberapa minit).
+5b. **Percubaan percuma (pilihan)** — jalankan di SQL Editor Neon klinik itu:
+   `INSERT INTO percubaan (tamat, hubungi) VALUES ('2027-01-11', '019-269 6865');`
+   Klinik boleh guna sehingga tarikh itu (termasuk hari tamat). Hari berikutnya semua halaman dikunci (kecuali log masuk
+   dan Sandaran Data supaya mereka boleh muat turun data). Admin nampak jalur peringatan baki hari.
+   Sambung: `UPDATE percubaan SET tamat = '2027-02-11';` · Jadi pelanggan tetap: `DELETE FROM percubaan;`.
+   (Perubahan mengambil masa sehingga seminit kerana cache.)
 6. **Log masuk pertama** — buka `https://<domain>/admin` → masukkan kata laluan langkah 2.
    Pergi **Tetapan Klinik**: isi nama klinik, alamat, telefon, logo, lokasi (untuk kehadiran staf),
    nombor WhatsApp klinik. Kunci notifikasi (VAPID) dijana sendiri oleh aplikasi pada kali pertama diperlukan.
@@ -37,6 +46,12 @@ lajur/jadual pada masa depan, kemas kini `skema.sql` serentak.
 8. **Uji sebelum dibuka kepada pesakit** — ambil satu nombor giliran ujian sendiri, panggil, selesaikan,
    keluarkan resit, buka Log Aktiviti dan Sandaran Data. Padam data ujian dengan pasti **sebelum** klinik
    mula guna sebenar (atau buat projek Neon baharu semula jika mahu bersih sepenuhnya).
+
+## Senarai pangkalan data (SEMUA perlu dikemas kini bila skema berubah)
+Setiap kali kod baharu menambah lajur/jadual: jalankan SQL yang sama pada **setiap** pangkalan data di bawah
+SEBELUM menolak kod ke `main`, dan kemas kini `skema.sql`.
+- `klinik-aman-sg` (Neon `fancy-salad-80560008`, branch produksi `br-wandering-sky-biepfudo`) — klinik sebenar (klinikaman.bookmyride.com.mx)
+- `myklinik-percubaan-1` (Neon `dry-cherry-58470992`) — klinik percubaan #1 (dicipta 2026-12-12; kosong)
 
 ## Perlu diingat
 - **Jangan** guna semula `DATABASE_URL`, kata laluan atau token Telegram klinik lain.
