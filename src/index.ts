@@ -5,6 +5,7 @@ import { page, escapeHtml } from './layout';
 import { giliranRoute } from './routes/giliran';
 import { paparanRoute } from './routes/paparan';
 import { adminRoute } from './routes/admin';
+import { hadirRoute } from './routes/hadirstaf';
 import { pembekalRoute } from './routes/pembekal';
 import { notifRoute } from './routes/notif';
 import { getLang, t, butangTukarBahasa } from './i18n';
@@ -123,6 +124,7 @@ app.get('/bahasa/:kod', async (c) => {
 app.route('/', notifRoute);
 app.route('/', giliranRoute);
 app.route('/', paparanRoute);
+app.route('/', hadirRoute);
 app.route('/', adminRoute);
 app.route('/', pembekalRoute);
 

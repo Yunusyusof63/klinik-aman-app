@@ -5,11 +5,11 @@
 // Jadual yang tidak dimasukkan: akaun admin, sesi log masuk, cache suara, diagnostik
 // dan langganan notifikasi peranti (semuanya boleh dijana semula atau bersifat rahsia).
 export const JADUAL_DIKECUALI = new Set([
-  'admin_klinik', 'admin_sesi', 'suara_cache', 'suara_log', 'diag_tiket', 'diag_paparan', 'notif_langganan',
+  'admin_klinik', 'admin_sesi', 'staf_hadir_peranti', 'suara_cache', 'suara_log', 'diag_tiket', 'diag_paparan', 'notif_langganan',
 ]);
 
 // Lajur rahsia yang dibuang walaupun jadualnya dimasukkan.
-export const LAJUR_RAHSIA_TEPAT = new Set(['pesakit_giliran.notif_token', 'pesakit_profil.token', 'supplier.token', 'admin_staff.no_telefon']);
+export const LAJUR_RAHSIA_TEPAT = new Set(['pesakit_giliran.notif_token', 'pesakit_profil.token', 'supplier.token', 'admin_staff.no_telefon', 'staf_hadir.no_telefon']);
 const LAJUR_RAHSIA_POLA = /hash|rahsia|bot_token|private|^auth$|^p256dh$|^endpoint$/i;
 
 export function lajurRahsia(jadual: string, lajur: string): boolean {
@@ -56,6 +56,7 @@ export const NAMA_MESRA: Record<string, string> = {
   doktor: 'Doktor',
   admin_staff: 'Akaun staf (tanpa kata laluan)',
   kehadiran: 'Kehadiran staf',
+  staf_hadir: 'Senarai staf kehadiran (tanpa no. telefon)',
   tetapan_klinik: 'Tetapan klinik',
   log_aktiviti: 'Log aktiviti',
   panel_syarikat: 'Panel / syarikat',

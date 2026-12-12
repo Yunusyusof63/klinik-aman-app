@@ -4,7 +4,7 @@ import { sql, getTetapan } from '../db';
 import { page, escapeHtml } from '../layout';
 import { verifyAdminPassword, verifyStaffPassword, hashPassword, createSession, ambilAkses, getCookie, setCookie, clearCookie } from '../auth';
 import { MODUL, IZIN_LALAI, bolehLaluan, bolehModul, bacaIzin, simpanIzin, type Akses } from '../akses';
-import { jam12, jam12Html, tempohBertugas, minitBertugas, formatMinit, tarikhPendek, bulanSah } from '../hadir';
+import { jam12, jam12Html, tempohBertugas, tarikhPendek, bulanSah, jarakMeter, tarikhMalaysiaPenuh, petakHadirHtml, binaJadualBulanan } from '../hadir';
 import { muatMcLawatan, muatResitLawatan, binaPautanWaDokumen } from '../dokumen';
 import { TOKEN_MC_SAH } from '../pesanwa';
 import { ocrPerbelanjaan } from '../ocr';
@@ -20,6 +20,7 @@ import { ambilNomborGiliran } from './giliran';
 import { catatLog, labelTindakan, TINDAKAN_LOG_GAGAL } from '../log';
 import { pasangRoutePanel, muatPanelAktif, sahkanPanel } from './panel';
 import { skripUkurSaiz } from '../ukursaiz';
+import { pasangRouteHadirStaf, muatRosterAktif } from './hadirstaf';
 import { pasangRouteSusulan, muatTarikhSusulan, simpanTarikhSusulan, bacaTarikhSusulan } from './susulan';
 import { binaSkema, pertanyaanJadual, binaCsv, namaMesra, tarikhFail, HAD_BARIS_JADUAL } from '../sandaran';
 import { semakTemujanji, hariIniMy, tambahHari, fmtMasa12, fmtTarikhTemujanji, masaKePemilih, binaMesejTemujanji, statusPapar, type NilaiTemujanji } from '../temujanji';
@@ -64,12 +65,6 @@ function sapaanMasa(): string {
 
 // Tarikh penuh Bahasa Melayu ikut zon waktu Malaysia (UTC+8, tiada DST jadi
 // selamat guna offset tetap — teknik sama seperti kehadiran tester sistem lain).
-function tarikhMalaysiaPenuh(): string {
-  const HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
-  const BULAN = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
-  const my = new Date(Date.now() + 8 * 3600000);
-  return `${HARI[my.getUTCDay()]}, ${my.getUTCDate()} ${BULAN[my.getUTCMonth()]} ${my.getUTCFullYear()}`;
-}
 
 // Ikon tambahan untuk reka bentuk papan pemuka baharu (header jenama, loceng,
 // grid menu, nav bawah) — gaya sama (garis tunggal) seperti ikonNav/ikonStat.
@@ -127,14 +122,6 @@ const NAMA_ADMIN_UTAMA = 'Admin Utama';
 
 // Jarak antara 2 titik GPS (meter), guna formula Haversine — untuk semak
 // kehadiran staff berada berdekatan klinik.
-function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: number): number {
-  const R = 6371000;
-  const toRad = (d: number) => (d * Math.PI) / 180;
-  const dLat = toRad(lat2 - lat1);
-  const dLng = toRad(lng2 - lng1);
-  const a = Math.sin(dLat / 2) ** 2 + Math.cos(toRad(lat1)) * Math.cos(toRad(lat2)) * Math.sin(dLng / 2) ** 2;
-  return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
-}
 
 function halamanTiadaAkses(c: any, mesej: string) {
   c.set('disekat', true);
@@ -2167,7 +2154,12 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   const lokasiDitetapkan = tetapan.lokasi_lat !== null && tetapan.lokasi_lng !== null;
 
   const staffAktif = await db`SELECT id, nama FROM admin_staff WHERE aktif = true ORDER BY nama ASC`;
-  const senaraiOrang = [{ id: '', nama: NAMA_ADMIN_UTAMA, papar: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string, papar: s.nama as string }))];
+  const senaraiOrang: Array<{ id: string; nama: string; papar: string; roster?: boolean }> = [{ id: '', nama: NAMA_ADMIN_UTAMA, papar: t(lang, 'Admin Utama') }, ...staffAktif.map((s: any) => ({ id: String(s.id), nama: s.nama as string, papar: s.nama as string }))];
+  // Staf kehadiran berdaftar (tanda sendiri di /hadir): dipaparkan sebagai rekod sahaja, tanpa butang Masuk/Keluar di sini.
+  const sudahAda = new Set(senaraiOrang.map((o) => o.nama.toLowerCase()));
+  for (const n of await muatRosterAktif(db)) {
+    if (!sudahAda.has(n.toLowerCase())) { sudahAda.add(n.toLowerCase()); senaraiOrang.push({ id: '', nama: n, papar: n, roster: true }); }
+  }
   // Rekod bulanan: admin utama dan doktor boleh lihat semua orang (atau tapis satu nama); staf biasa hanya rekod sendiri.
   const lihatSemua = akses.penuh === true;
   const namaTapis = lihatSemua ? (c.req.query('nama') || '').trim().slice(0, 100) : (pengguna?.nama || '');
@@ -2194,7 +2186,13 @@ adminRoute.get('/admin/kehadiran', async (c) => {
     const masuk = r?.masa_masuk || null;
     const keluar = r?.masa_keluar || null;
     let aksi: string;
-    if (!masuk) {
+    if (o.roster) {
+      aksi = !masuk
+        ? (isHariIni ? `<span class="badge badge-menunggu">${t(lang, 'Belum masuk hari ini')}</span>` : `<span class="muted">${t(lang, 'Tiada rekod')}</span>`)
+        : !keluar
+          ? (isHariIni ? `<span class="badge badge-dipanggil">${t(lang, 'Sedang bertugas')}</span>` : `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>`)
+          : `<span class="badge badge-selesai">&#10003; ${t(lang, 'Lengkap')}</span>`;
+    } else if (!masuk) {
       aksi = isHariIni
         ? (lokasiDitetapkan
             ? formGps('Masuk', `/admin/kehadiran/masuk?tarikh=${tarikh}`, `<input type="hidden" name="nama_staff" value="${escapeHtml(o.nama)}" /><input type="hidden" name="staff_id" value="${escapeHtml(o.id)}" />`)
@@ -2225,35 +2223,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
   }).join('');
 
   // ---- rekod bulanan
-  const baris = rekodBulan as any[];
-  const banyakNama = new Set(baris.map((r) => r.nama_staff)).size > 1;
-  const jumlah = new Map<string, { hari: number; minit: number }>();
-  for (const r of baris) {
-    const j = jumlah.get(r.nama_staff) || { hari: 0, minit: 0 };
-    j.hari += 1;
-    j.minit += minitBertugas(r.masa_masuk, r.masa_keluar) || 0;
-    jumlah.set(r.nama_staff, j);
-  }
-  const namaPapar = (n: string) => (n === NAMA_ADMIN_UTAMA ? t(lang, 'Admin Utama') : n);
-  const jadual = baris.length
-    ? `<table class="hadir-jadual">
-        <thead><tr><th>${t(lang, 'Tarikh')}</th>${banyakNama ? `<th>${t(lang, 'Nama')}</th>` : ''}<th>${t(lang, 'Masuk')}</th><th>${t(lang, 'Keluar')}</th><th>${t(lang, 'Tempoh')}</th></tr></thead>
-        <tbody>${baris.map((r) => {
-          const masihBuka = r.masa_masuk && !r.masa_keluar;
-          const lepas = r.tarikh < tarikhSemasa;
-          return `<tr>
-            <td>${tarikhPendek(r.tarikh, lang)}</td>
-            ${banyakNama ? `<td>${escapeHtml(namaPapar(r.nama_staff))}</td>` : ''}
-            <td><b>${jam12(r.masa_masuk) || '&ndash;'}</b></td>
-            <td>${r.masa_keluar ? `<b>${jam12(r.masa_keluar)}</b>` : (masihBuka && lepas ? `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>` : '&ndash;')}</td>
-            <td>${r.masa_keluar ? tempohBertugas(r.masa_masuk, r.masa_keluar) : (masihBuka && !lepas ? tempohBertugas(r.masa_masuk, null) : '&ndash;')}</td>
-          </tr>`;
-        }).join('')}</tbody>
-      </table>
-      <h3 style="margin:16px 0 4px;font-size:.95rem;">${t(lang, 'Jumlah bulan ini')}</h3>
-      ${[...jumlah.entries()].map(([nama, j]) => `<div class="row"><span>${escapeHtml(namaPapar(nama))}</span><span><b>${j.hari}</b> ${t(lang, 'hari')} &middot; <b>${formatMinit(j.minit)}</b></span></div>`).join('')}
-      <p class="muted" style="margin:8px 0 0;font-size:.8rem;">${t(lang, 'Jumlah jam hanya dikira bagi hari yang ada waktu Masuk dan Keluar.')}</p>`
-    : `<p class="muted">${t(lang, 'Tiada rekod kehadiran bagi bulan ini.')}</p>`;
+  const jadual = binaJadualBulanan(lang, rekodBulan as any[], tarikhSemasa, NAMA_ADMIN_UTAMA);
 
   const mesejRalat: Record<string, string> = {
     tiada_gps: t(lang, 'Gagal dapatkan lokasi GPS peranti anda. Sila benarkan akses lokasi dan cuba lagi.'),
@@ -2278,6 +2248,7 @@ adminRoute.get('/admin/kehadiran', async (c) => {
       </div>
       <p style="margin:0 0 10px;"><b>${tarikhPendek(tarikh, lang)} ${tarikh.slice(0, 4)}</b>${isHariIni ? '' : ` &nbsp;<a href="${pautan({ tarikh: tarikhSemasa })}">${t(lang, 'Hari ini')}</a>`}</p>
       ${senarai}
+      ${akses.pemilik ? `<p class="muted" style="margin:10px 0 0;font-size:.85rem;">${t(lang, 'Staf yang didaftarkan menanda sendiri di halaman staf (/hadir).')} <a href="/admin/tetapan/staf-hadir">${t(lang, 'Urus Staf Kehadiran')}</a></p>` : ''}
     </div>
     <div class="card">
       <h2 style="margin-top:0;">${t(lang, 'Rekod Bulanan')}</h2>
@@ -2404,17 +2375,6 @@ function maksPilihanBilik(tetapan: any, auto: boolean): number {
 
 type RekodSaya = { masa_masuk: any; masa_keluar: any; pemilik?: boolean } | null | undefined;
 const tindakanSeterusnya = (r: RekodSaya): 'masuk' | 'keluar' | null => (!r || !r.masa_masuk ? 'masuk' : (!r.masa_keluar ? 'keluar' : null));
-
-// Tiga petak: Masuk, Keluar, Tempoh bertugas. Waktu 12 jam dengan AM/PM (5:33 PM) supaya tidak keliru.
-function petakHadirHtml(lang: Lang, masuk: any, keluar: any, kecil = false): string {
-  const kosong = '<b class="hadir-masa hadir-kosong">&ndash;</b>';
-  const tempoh = masuk ? tempohBertugas(masuk, keluar) : '';
-  return `<div class="hadir-petak${kecil ? ' hadir-petak-kecil' : ''}">
-      <div><span class="hadir-label">${t(lang, 'Masuk')}</span>${masuk ? `<b class="hadir-masa">${jam12Html(masuk)}</b>` : kosong}</div>
-      <div><span class="hadir-label">${t(lang, 'Keluar')}</span>${keluar ? `<b class="hadir-masa">${jam12Html(keluar)}</b>` : kosong}</div>
-      <div><span class="hadir-label">${t(lang, 'Tempoh')}</span>${tempoh ? `<b class="hadir-masa hadir-masa-kecil">${tempoh}</b>` : kosong}</div>
-    </div>`;
-}
 
 // Kad di papan pemuka: tarikh, waktu Masuk, waktu Keluar, tempoh, dan satu butang menuju halaman "Kehadiran Saya".
 function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolean, pemilik: boolean): string {
@@ -3385,6 +3345,7 @@ adminRoute.get('/admin/sandaran/csv/:jadual', async (c) => {
 
 pasangRoutePanel(adminRoute, requireOwner);
 pasangRouteSusulan(adminRoute);
+pasangRouteHadirStaf(adminRoute, requireOwner);
 
 // Tetapan Klinik (nama, logo, tandatangan/cop, GPS, bot, anggaran masa dll) hanya
 // untuk akaun utama — akaun staff/doktor tidak boleh membukanya atau mengubahnya.
@@ -3417,6 +3378,11 @@ adminRoute.get('/admin/tetapan', async (c) => {
       <h2 style="margin-top:0;">${t(lang, 'Akses Staf dan Doktor')}</h2>
       <p class="muted" style="margin:0 0 8px;">${t(lang, 'Admin utama dan doktor boleh melihat semua bahagian. Staf hanya dibenarkan bahagian yang anda pilih. Anda menetapkan kata laluan setiap staf.')}</p>
       <a class="btn btn-secondary" href="/admin/staff">${t(lang, 'Urus Staf dan Akses')}</a>
+    </div>
+    <div class="card">
+      <h2 style="margin-top:0;">${t(lang, 'Staf Kehadiran')}</h2>
+      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Daftar nama dan no. telefon staf supaya mereka boleh terus tekan Masuk / Keluar tanpa log masuk admin, dan melihat rekod kehadiran.')}</p>
+      <a class="btn btn-secondary" href="/admin/tetapan/staf-hadir">${t(lang, 'Urus Staf Kehadiran')}</a>
     </div>
     <div class="card">
       <form method="post" action="/admin/tetapan" enctype="multipart/form-data">
