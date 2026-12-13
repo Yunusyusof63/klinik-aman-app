@@ -140,6 +140,6 @@ app.route('/', percubaanRoute);
 app.route('/', adminRoute);
 app.route('/', pembekalRoute);
 
-app.notFound((c) => c.text('Halaman tidak dijumpai', 404));
+app.notFound((c) => c.text(t(getLang(c), 'Halaman tidak dijumpai'), 404));
 
 export default app;

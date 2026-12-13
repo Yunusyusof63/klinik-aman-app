@@ -50,9 +50,10 @@ export function laluanBolehSelepasTamat(path: string): boolean {
 }
 
 const BULAN = ['Jan', 'Feb', 'Mac', 'Apr', 'Mei', 'Jun', 'Jul', 'Ogo', 'Sep', 'Okt', 'Nov', 'Dis'];
-export function tarikhTamatPapar(tamat: string): string {
+const BULAN_EN = ['Jan', 'Feb', 'Mar', 'Apr', 'May', 'Jun', 'Jul', 'Aug', 'Sep', 'Oct', 'Nov', 'Dec'];
+export function tarikhTamatPapar(tamat: string, lang: string = 'bm'): string {
   const [y, m, d] = tamat.split('-').map(Number);
-  return `${d} ${BULAN[m - 1]} ${y}`;
+  return `${d} ${(lang === 'en' ? BULAN_EN : BULAN)[m - 1]} ${y}`;
 }
 
 // Jalur peringatan di atas halaman admin semasa percubaan masih berjalan.
@@ -61,7 +62,7 @@ export function sepanduPercubaanHtml(lang: Lang, p: NonNullable<Percubaan>, hari
   const lewat = baki <= 7;
   const teks = baki === 0
     ? t(lang, 'Percubaan percuma tamat HARI INI.')
-    : `${t(lang, 'Percubaan percuma — tamat pada')} ${escapeHtml(tarikhTamatPapar(p.tamat))} (${t(lang, 'tinggal')} ${baki} ${t(lang, 'hari')}).`;
+    : `${t(lang, 'Percubaan percuma — tamat pada')} ${escapeHtml(tarikhTamatPapar(p.tamat, lang))} (${t(lang, 'tinggal')} ${baki} ${t(lang, 'hari')}).`;
   return `<div style="background:${lewat ? '#fdecea' : '#fff8e1'};color:${lewat ? '#b3261e' : '#7a5b00'};text-align:center;padding:8px 12px;font-size:.85rem;font-weight:700;">${teks}${p.hubungi ? ` ${t(lang, 'Hubungi')} ${escapeHtml(p.hubungi)}.` : ''}</div>`;
 }
 
@@ -73,7 +74,7 @@ export function halamanTamatPercubaan(lang: Lang, p: NonNullable<Percubaan>, nam
       <p class="muted">${t(lang, 'Perkhidmatan ini tidak tersedia buat sementara waktu. Data klinik masih disimpan.')}</p>
       <p>${t(lang, 'Pentadbir klinik: untuk terus menggunakan sistem, sila hubungi')} <b>${escapeHtml(p.hubungi || '—')}</b>.</p>
       <p style="margin-top:16px;"><a class="btn btn-secondary" href="/admin/sandaran">${t(lang, 'Muat turun Sandaran Data')}</a></p>
-      <p class="muted" style="font-size:.85rem;">${t(lang, 'Tamat pada')} ${escapeHtml(tarikhTamatPapar(p.tamat))}</p>
+      <p class="muted" style="font-size:.85rem;">${t(lang, 'Tamat pada')} ${escapeHtml(tarikhTamatPapar(p.tamat, lang))}</p>
       <p style="font-size:.8rem;margin:12px 0 0;"><a href="/percubaan" class="muted">${t(lang, 'Pemilik sistem: tukar tempoh percubaan')}</a></p>
     </div>`;
   return page({ title: t(lang, 'Tempoh percubaan tamat'), appName: namaKlinik, body, lang });

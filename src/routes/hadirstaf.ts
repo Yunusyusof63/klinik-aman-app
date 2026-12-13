@@ -196,7 +196,7 @@ hadirRoute.get('/hadir', async (c) => {
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, 'Kehadiran Saya')}</h2>
       <p style="font-size:1.15rem;margin:4px 0;"><b>${escapeHtml(staf.nama)}</b></p>
-      <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh()}</p>
+      <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh(lang)}</p>
       <p style="margin:0 0 10px;">${status}</p>
       ${petakHadirHtml(lang, rekod?.masa_masuk, rekod?.masa_keluar)}
       ${butang}

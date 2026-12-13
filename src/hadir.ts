@@ -58,21 +58,22 @@ export function minitBertugas(masuk: unknown, keluar: unknown): number | null {
   return Math.max(0, Math.round((b - a) / 60000));
 }
 
-// 205 -> "3 j 25 m", 45 -> "45 m", 120 -> "2 j".
-export function formatMinit(minit: number): string {
+// 205 -> "3 j 25 m" (BM) / "3 h 25 m" (EN), 45 -> "45 m", 120 -> "2 j" / "2 h".
+export function formatMinit(minit: number, lang: Lang = 'bm'): string {
   const m = Math.max(0, Math.round(minit));
   const j = Math.floor(m / 60);
   const baki = m % 60;
+  const u = lang === 'en' ? 'h' : 'j';
   if (j === 0) return `${baki} m`;
-  return baki === 0 ? `${j} j` : `${j} j ${baki} m`;
+  return baki === 0 ? `${j} ${u}` : `${j} ${u} ${baki} m`;
 }
 
 // Tempoh bertugas: masuk hingga keluar, atau hingga sekarang jika belum keluar. Kosong jika belum masuk.
-export function tempohBertugas(masuk: unknown, keluar: unknown, kini: number = Date.now()): string {
+export function tempohBertugas(masuk: unknown, keluar: unknown, lang: Lang = 'bm', kini: number = Date.now()): string {
   const a = masaMs(masuk);
   if (a === null) return '';
   const b = masaMs(keluar) ?? kini;
-  return formatMinit(Math.max(0, Math.round((b - a) / 60000)));
+  return formatMinit(Math.max(0, Math.round((b - a) / 60000)), lang);
 }
 
 // "2026-12-11" -> "Jum, 11 Dis" (BM) atau "Fri, 11 Dec" (EN).
@@ -103,9 +104,14 @@ export function jarakMeter(lat1: number, lng1: number, lat2: number, lng2: numbe
   return R * 2 * Math.atan2(Math.sqrt(a), Math.sqrt(1 - a));
 }
 
-export function tarikhMalaysiaPenuh(): string {
-  const HARI = ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
-  const BULAN = ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
+export function tarikhMalaysiaPenuh(lang: Lang = 'bm'): string {
+  const en = lang === 'en';
+  const HARI = en
+    ? ['Sunday', 'Monday', 'Tuesday', 'Wednesday', 'Thursday', 'Friday', 'Saturday']
+    : ['Ahad', 'Isnin', 'Selasa', 'Rabu', 'Khamis', 'Jumaat', 'Sabtu'];
+  const BULAN = en
+    ? ['January', 'February', 'March', 'April', 'May', 'June', 'July', 'August', 'September', 'October', 'November', 'December']
+    : ['Januari', 'Februari', 'Mac', 'April', 'Mei', 'Jun', 'Julai', 'Ogos', 'September', 'Oktober', 'November', 'Disember'];
   const my = new Date(Date.now() + 8 * 3600000);
   return `${HARI[my.getUTCDay()]}, ${my.getUTCDate()} ${BULAN[my.getUTCMonth()]} ${my.getUTCFullYear()}`;
 }
@@ -113,7 +119,7 @@ export function tarikhMalaysiaPenuh(): string {
 // Tiga petak: Masuk, Keluar, Tempoh bertugas. Waktu 12 jam dengan AM/PM (5:33 PM) supaya tidak keliru.
 export function petakHadirHtml(lang: Lang, masuk: any, keluar: any, kecil = false): string {
   const kosong = '<b class="hadir-masa hadir-kosong">&ndash;</b>';
-  const tempoh = masuk ? tempohBertugas(masuk, keluar) : '';
+  const tempoh = masuk ? tempohBertugas(masuk, keluar, lang) : '';
   return `<div class="hadir-petak${kecil ? ' hadir-petak-kecil' : ''}">
       <div><span class="hadir-label">${t(lang, 'Masuk')}</span>${masuk ? `<b class="hadir-masa">${jam12Html(masuk)}</b>` : kosong}</div>
       <div><span class="hadir-label">${t(lang, 'Keluar')}</span>${keluar ? `<b class="hadir-masa">${jam12Html(keluar)}</b>` : kosong}</div>
@@ -146,11 +152,11 @@ export function binaJadualBulanan(lang: Lang, baris: BarisHadir[], tarikhSemasa:
             ${banyakNama ? `<td>${escapeHtml(namaPapar(r.nama_staff))}</td>` : ''}
             <td><b>${jam12(r.masa_masuk) || '&ndash;'}</b></td>
             <td>${r.masa_keluar ? `<b>${jam12(r.masa_keluar)}</b>` : (masihBuka && lepas ? `<span class="hadir-lewat">${t(lang, 'Tiada rekod keluar')}</span>` : '&ndash;')}</td>
-            <td>${r.masa_keluar ? tempohBertugas(r.masa_masuk, r.masa_keluar) : (masihBuka && !lepas ? tempohBertugas(r.masa_masuk, null) : '&ndash;')}</td>
+            <td>${r.masa_keluar ? tempohBertugas(r.masa_masuk, r.masa_keluar, lang) : (masihBuka && !lepas ? tempohBertugas(r.masa_masuk, null, lang) : '&ndash;')}</td>
           </tr>`;
         }).join('')}</tbody>
       </table>
       <h3 style="margin:16px 0 4px;font-size:.95rem;">${t(lang, 'Jumlah bulan ini')}</h3>
-      ${[...jumlah.entries()].map(([nama, j]) => `<div class="row"><span>${escapeHtml(namaPapar(nama))}</span><span><b>${j.hari}</b> ${t(lang, 'hari')} &middot; <b>${formatMinit(j.minit)}</b></span></div>`).join('')}
+      ${[...jumlah.entries()].map(([nama, j]) => `<div class="row"><span>${escapeHtml(namaPapar(nama))}</span><span><b>${j.hari}</b> ${t(lang, 'hari')} &middot; <b>${formatMinit(j.minit, lang)}</b></span></div>`).join('')}
       <p class="muted" style="margin:8px 0 0;font-size:.8rem;">${t(lang, 'Jumlah jam hanya dikira bagi hari yang ada waktu Masuk dan Keluar.')}</p>`;
 }

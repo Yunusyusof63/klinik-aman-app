@@ -83,7 +83,7 @@ async function papar(c: any, b: Baris, flash = '', status = 200) {
     ${flash}
     <div class="card">
       <p style="margin:0;">${escapeHtml(tetapan.nama_klinik)}</p>
-      <p style="margin:6px 0 0;">${t(lang, 'Tamat pada')} <b>${escapeHtml(tarikhTamatPapar(b.tamat))}</b> — ${keadaan}</p>
+      <p style="margin:6px 0 0;">${t(lang, 'Tamat pada')} <b>${escapeHtml(tarikhTamatPapar(b.tamat, lang))}</b> — ${keadaan}</p>
       <p class="muted" style="margin:6px 0 0;font-size:.85rem;">${t(lang, 'Hari tamat masih boleh digunakan; hari berikutnya sistem dikunci.')}</p>
     </div>
     ${sahSetKod ? `

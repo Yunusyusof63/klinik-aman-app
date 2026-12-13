@@ -466,7 +466,7 @@ adminRoute.get('/admin', async (c) => {
         <div class="dash2-brand-mark">${ikon2.logoKlinik}</div>
         <div class="dash2-brand-text">
           <b>${escapeHtml(tetapan.nama_klinik)}</b>
-          <span>Sistem Pengurusan Klinik</span>
+          <span>${t(lang, 'Sistem Pengurusan Klinik')}</span>
         </div>
       </div>
       <div class="dash2-actions">
@@ -499,7 +499,7 @@ adminRoute.get('/admin', async (c) => {
     <div class="dash2-welcome">
       <div>
         <h1 style="margin:0;">${t(lang, 'Selamat Datang, Admin')}</h1>
-        <div class="dash2-welcome-date">${ikon2.temujanji}<span>${tarikhMalaysiaPenuh()}</span></div>
+        <div class="dash2-welcome-date">${ikon2.temujanji}<span>${tarikhMalaysiaPenuh(lang)}</span></div>
       </div>
       <div class="dash2-pulse">${ikon2.nadi}</div>
     </div>
@@ -2026,7 +2026,7 @@ adminRoute.get('/admin/pembekalan/:id', async (c) => {
   let items: any[] = [];
   try { items = JSON.parse(r.items_json); } catch (e) { items = []; }
 
-  const gambarHtml = r.gambar_resit ? `<img src="${escapeHtml(r.gambar_resit)}" alt="Resit" style="max-width:100%;border-radius:8px;border:1px solid var(--line);margin-bottom:10px;" />` : '';
+  const gambarHtml = r.gambar_resit ? `<img src="${escapeHtml(r.gambar_resit)}" alt="${t(lang, 'Resit')}" style="max-width:100%;border-radius:8px;border:1px solid var(--line);margin-bottom:10px;" />` : '';
 
   if (r.status !== 'menunggu') {
     const senaraiBaca = items.map((it: any) => `<li>${escapeHtml(it.nama)} &middot; ${it.kuantiti} ${escapeHtml(it.unit)}${it.harga_rm != null ? ` &middot; RM ${Number(it.harga_rm).toFixed(2)}` : ''}</li>`).join('');
@@ -2397,7 +2397,7 @@ function kadKehadiranSayaHtml(lang: Lang, r: RekodSaya, lokasiDitetapkan: boolea
   return `
     <div class="card" id="kehadiran-saya" style="border-left:4px solid var(--brand);">
       <div class="hadir-kepala"><b>${t(lang, 'Kehadiran Saya')}</b>${lencana}</div>
-      <div class="muted" style="margin-bottom:8px;">${tarikhMalaysiaPenuh()}</div>
+      <div class="muted" style="margin-bottom:8px;">${tarikhMalaysiaPenuh(lang)}</div>
       ${petakHadirHtml(lang, r?.masa_masuk, r?.masa_keluar)}
       ${butang}
       ${!lokasiDitetapkan && pemilik ? `<p class="muted" style="font-size:.8rem;margin:10px 0 0;">${t(lang, 'Lokasi klinik belum ditetapkan — tetapkan sekali sahaja semasa berada di klinik.')}</p>` : ''}
@@ -2640,7 +2640,7 @@ adminRoute.get('/admin/kehadiran/saya', async (c) => {
     <div class="card" style="text-align:center;">
       <h2 style="margin-top:0;">${t(lang, 'Kehadiran Saya')}</h2>
       <p style="font-size:1.15rem;margin:4px 0;"><b>${escapeHtml(pengguna.staffId === null ? t(lang, 'Admin Utama') : pengguna.nama)}</b></p>
-      <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh()}</p>
+      <p class="muted" style="margin:0 0 8px;">${tarikhMalaysiaPenuh(lang)}</p>
       <p style="margin:0 0 10px;">${status}</p>
       ${petakHadirHtml(lang, rekod?.masa_masuk, rekod?.masa_keluar)}
       ${butangUtama}
@@ -3255,7 +3255,7 @@ adminRoute.get('/admin/log', async (c) => {
   const baris = (await db`SELECT to_char(masa AT TIME ZONE 'Asia/Kuala_Lumpur', 'DD/MM/YYYY HH24:MI') AS masa_t, pelaku, tindakan, butiran FROM log_aktiviti ORDER BY masa DESC, id DESC LIMIT ${n}`) as any[];
   const senarai = baris.length
     ? baris.map((b) => `<div class="row" style="align-items:flex-start;">
-        <div><b>${escapeHtml(String(b.tindakan))}</b><br/><span class="muted">${escapeHtml(String(b.pelaku))}${b.butiran ? ' · ' + escapeHtml(String(b.butiran)) : ''}</span></div>
+        <div><b>${escapeHtml(t(lang, String(b.tindakan)))}</b><br/><span class="muted">${escapeHtml(String(b.pelaku))}${b.butiran ? ' · ' + escapeHtml(String(b.butiran).replace(/^rujukan #/, t(lang, 'rujukan #'))) : ''}</span></div>
         <span class="muted" style="white-space:nowrap;">${escapeHtml(String(b.masa_t))}</span>
       </div>`).join('')
     : `<p class="muted">${t(lang, 'Belum ada aktiviti direkodkan.')}</p>`;
@@ -3281,8 +3281,8 @@ adminRoute.get('/admin/sandaran', async (c) => {
   const lang = getLang(c);
   const db = sql(c.env);
   const [tetapan, skema] = await Promise.all([getTetapan(c.env), muatSkemaSandaran(db)]);
-  const jadual = [...skema.keys()].sort((a, b) => namaMesra(a).localeCompare(namaMesra(b)));
-  const pautanCsv = jadual.map((j) => `<a class="btn btn-secondary" style="margin:4px 4px 0 0;" href="/admin/sandaran/csv/${encodeURIComponent(j)}">${escapeHtml(namaMesra(j))}</a>`).join('');
+  const jadual = [...skema.keys()].sort((a, b) => t(lang, namaMesra(a)).localeCompare(t(lang, namaMesra(b))));
+  const pautanCsv = jadual.map((j) => `<a class="btn btn-secondary" style="margin:4px 4px 0 0;" href="/admin/sandaran/csv/${encodeURIComponent(j)}">${escapeHtml(t(lang, namaMesra(j)))}</a>`).join('');
   const body = `
     <h1>${t(lang, 'Sandaran Data')}</h1>
     <div class="card">
@@ -3388,7 +3388,7 @@ adminRoute.get('/admin/tetapan', async (c) => {
     </div>
     ${percubaan ? `<div class="card">
       <h2 style="margin-top:0;">${t(lang, 'Percubaan Percuma')}</h2>
-      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Tamat pada')} <b>${escapeHtml(tarikhTamatPapar(percubaan.tamat))}</b> (${bakiHariPercubaan(percubaan.tamat) < 0 ? t(lang, 'sudah tamat') : `${t(lang, 'tinggal')} ${bakiHariPercubaan(percubaan.tamat)} ${t(lang, 'hari')}`}). ${t(lang, 'Tarikh hanya boleh ditukar oleh pemilik sistem dengan kod rahsia.')}</p>
+      <p class="muted" style="margin:0 0 8px;">${t(lang, 'Tamat pada')} <b>${escapeHtml(tarikhTamatPapar(percubaan.tamat, lang))}</b> (${bakiHariPercubaan(percubaan.tamat) < 0 ? t(lang, 'sudah tamat') : `${t(lang, 'tinggal')} ${bakiHariPercubaan(percubaan.tamat)} ${t(lang, 'hari')}`}). ${t(lang, 'Tarikh hanya boleh ditukar oleh pemilik sistem dengan kod rahsia.')}</p>
       <a class="btn btn-secondary" href="/percubaan">${t(lang, 'Pemilik sistem: tukar tempoh percubaan')}</a>
     </div>` : ''}
     <div class="card">
@@ -3427,13 +3427,13 @@ adminRoute.get('/admin/tetapan', async (c) => {
         ${tetapan.qr_bayaran_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_qr" value="1" style="width:auto;" /> ${t(lang, 'Padam QR sedia ada')}</label>` : ''}
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Tandatangan doktor — dibenamkan pada Sijil Cuti Sakit (gambar tandatangan pada latar putih/lutsinar, format PNG digalakkan).')}</p>
-        ${tetapan.tandatangan_doktor_url ? `<img src="${escapeHtml(tetapan.tandatangan_doktor_url)}" alt="Tandatangan Doktor" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
+        ${tetapan.tandatangan_doktor_url ? `<img src="${escapeHtml(tetapan.tandatangan_doktor_url)}" alt="${t(lang, 'Tandatangan Doktor')}" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
         <label>${tetapan.tandatangan_doktor_url ? t(lang, 'Tukar Gambar Tandatangan') : t(lang, 'Muat Naik Gambar Tandatangan')} (${t(lang, 'pilihan')})</label>
         <input name="tandatangan_fail" type="file" accept="image/*" />
         ${tetapan.tandatangan_doktor_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_tandatangan" value="1" style="width:auto;" /> ${t(lang, 'Padam tandatangan sedia ada')}</label>` : ''}
         <hr style="border:none;border-top:1px solid var(--line);margin:16px 0;" />
         <p class="muted" style="margin-top:0;">${t(lang, 'Cop klinik — dibenamkan pada Sijil Cuti Sakit, di sebelah tandatangan doktor.')}</p>
-        ${tetapan.cop_klinik_url ? `<img src="${escapeHtml(tetapan.cop_klinik_url)}" alt="Cop Klinik" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
+        ${tetapan.cop_klinik_url ? `<img src="${escapeHtml(tetapan.cop_klinik_url)}" alt="${t(lang, 'Cop Klinik')}" style="max-width:160px;display:block;margin-bottom:8px;border:1px solid var(--line);border-radius:8px;background:#fff;" />` : ''}
         <label>${tetapan.cop_klinik_url ? t(lang, 'Tukar Gambar Cop') : t(lang, 'Muat Naik Gambar Cop')} (${t(lang, 'pilihan')})</label>
         <input name="cop_fail" type="file" accept="image/*" />
         ${tetapan.cop_klinik_url ? `<label style="display:flex;align-items:center;gap:6px;margin-top:8px;"><input type="checkbox" name="padam_cop" value="1" style="width:auto;" /> ${t(lang, 'Padam cop sedia ada')}</label>` : ''}
