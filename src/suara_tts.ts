@@ -31,9 +31,9 @@ export const PILIHAN_PERCUMA: PilihanPercuma[] = [
   { id: 'peranti', label: 'Suara Melayu dalam telefon ini sendiri', jenis: 'peranti' },
 ];
 
-/** Ambil audio mp3 suara perempuan Melayu daripada perkhidmatan TTS Google Translate (tanpa kunci). */
-export async function janaGoogle(teks: string, kelajuan = 1): Promise<{ bytes: Uint8Array; jenis: string }> {
-  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=ms&ttsspeed=' + kelajuan + '&q=' + encodeURIComponent(teks);
+/** Ambil audio mp3 suara perempuan (Melayu atau English) daripada perkhidmatan TTS Google Translate (tanpa kunci). */
+export async function janaGoogle(teks: string, kelajuan = 1, bahasa: 'ms' | 'en' = 'ms'): Promise<{ bytes: Uint8Array; jenis: string }> {
+  const url = 'https://translate.google.com/translate_tts?ie=UTF-8&client=tw-ob&tl=' + bahasa + '&ttsspeed=' + kelajuan + '&q=' + encodeURIComponent(teks);
   const r = await fetch(url, { headers: { 'User-Agent': 'Mozilla/5.0 (Linux; Android 13) AppleWebKit/537.36 Chrome/120 Mobile Safari/537.36', Referer: 'https://translate.google.com/' } });
   if (!r.ok) throw new Error('Google balas ' + r.status);
   const jenis = r.headers.get('content-type') || '';

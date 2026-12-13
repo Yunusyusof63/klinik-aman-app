@@ -696,6 +696,8 @@ function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number 
       // <audio> yang sama seperti sebelum ini. Jika gagal, guna suara espeak
       // dari pelayan.
       var ADA_BM = ${JSON.stringify(lang !== 'en')};
+      // Suara Google (jelas) digunakan untuk BM dan English; espeak hanya simpanan jika Google gagal.
+      var BAHASA_SUARA = ${JSON.stringify(lang === 'en' ? 'en' : 'ms')};
       var eIos = /iPad|iPhone|iPod/.test(navigator.userAgent) || (navigator.platform === 'MacIntel' && navigator.maxTouchPoints > 1);
       function nyahkodMp3(ab) {
         return new Promise(function (ok, gagal) {
@@ -739,7 +741,7 @@ function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number 
         return URL.createObjectURL(new Blob([buf], { type: 'audio/wav' }));
       }
       function ambilGoogleMs(bilik) {
-        return fetch('/giliran/suara-ms/' + encodeURIComponent(noSendiri) + (bilik ? '/' + bilik : ''))
+        return fetch('/giliran/suara-' + BAHASA_SUARA + '/' + encodeURIComponent(noSendiri) + (bilik ? '/' + bilik : ''))
           .then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.arrayBuffer(); })
           .then(nyahkodMp3)
           .then(function (d) {
@@ -764,9 +766,7 @@ function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number 
         if (urlBilik[b] || bilikDimuat[b] || (cubaBilik[b] || 0) >= 4 || lastStatus === 'selesai') return;
         if (!window.fetch || !window.URL || !URL.createObjectURL) return;
         bilikDimuat[b] = true; cubaBilik[b] = (cubaBilik[b] || 0) + 1;
-        var kerjaB = ADA_BM
-          ? ambilGoogleMs(b).catch(function (er) { diag('suara_fail', 'google ralat bilik ' + b + ' ' + (er && er.message) + ' -> espeak'); return ambilEspeak(b); })
-          : ambilEspeak(b);
+        var kerjaB = ambilGoogleMs(b).catch(function (er) { diag('suara_fail', 'google ralat bilik ' + b + ' ' + (er && er.message) + ' -> espeak'); return ambilEspeak(b); });
         kerjaB.catch(function (er) {
           bilikDimuat[b] = false;
           diag('suara_fail', 'ralat bilik ' + b + ' ' + (er && er.message));
@@ -785,9 +785,7 @@ function statusBunyiBody(opts: { anggaran?: string; nBilik?: number; id: number 
         if (urlPengumuman || pengumumanDimuat || cubaMuat >= 4 || lastStatus === 'selesai') return;
         if (!window.fetch || !window.URL || !URL.createObjectURL) return;
         pengumumanDimuat = true; cubaMuat++;
-        var kerja = ADA_BM
-          ? ambilGoogleMs().catch(function (er) { diag('suara_fail', 'google ralat ' + (er && er.message) + ' -> espeak'); return ambilEspeak(); })
-          : ambilEspeak();
+        var kerja = ambilGoogleMs().catch(function (er) { diag('suara_fail', 'google ralat ' + (er && er.message) + ' -> espeak'); return ambilEspeak(); });
         kerja.catch(function (er) {
           pengumumanDimuat = false;
           diag('suara_fail', 'ralat ' + (er && er.message));

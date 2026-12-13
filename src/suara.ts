@@ -137,3 +137,24 @@ export function teksPengumumanMs(n: number, bilik?: number): string | null {
   if (bilik !== undefined && !(Number.isInteger(bilik) && bilik >= 1 && bilik <= 9)) return null;
   return 'Nombor ' + kata.map((k) => KATA_DIGIT[k] || k).join(' ') + ', sila masuk bilik rawatan' + (bilik ? ' ' + KATA_DIGIT[String(bilik)] : '') + '.';
 }
+
+const KATA_EN: Record<string, string> = { '0': 'zero', '1': 'one', '2': 'two', '3': 'three', '4': 'four', '5': 'five', '6': 'six', '7': 'seven', '8': 'eight', '9': 'nine' };
+const KATA_EN_BELAS = ['ten', 'eleven', 'twelve', 'thirteen', 'fourteen', 'fifteen', 'sixteen', 'seventeen', 'eighteen', 'nineteen'];
+const KATA_EN_PULUH = ['', '', 'twenty', 'thirty', 'forty', 'fifty', 'sixty', 'seventy', 'eighty', 'ninety'];
+
+/** Nombor 1..999 sebagai perkataan English: 1-99 sebutan biasa ("twenty three"), 100-999 digit demi digit ("nine zero two") supaya jelas. */
+export function kataNomborEn(n: number): string | null {
+  if (!Number.isInteger(n) || n < 1 || n > 999) return null;
+  if (n >= 100) return String(n).split('').map((d) => KATA_EN[d]).join(' ');
+  if (n < 10) return KATA_EN[String(n)];
+  if (n < 20) return KATA_EN_BELAS[n - 10];
+  return KATA_EN_PULUH[Math.floor(n / 10)] + (n % 10 ? ' ' + KATA_EN[String(n % 10)] : '');
+}
+
+/** Ayat pengumuman English bagi nombor 1..999, cth. "Number fourteen, please come to the treatment room." */
+export function teksPengumumanEn(n: number, bilik?: number): string | null {
+  const kata = kataNomborEn(n);
+  if (!kata) return null;
+  if (bilik !== undefined && !(Number.isInteger(bilik) && bilik >= 1 && bilik <= 9)) return null;
+  return 'Number ' + kata + ', please come to ' + (bilik ? 'treatment room ' + KATA_EN[String(bilik)] : 'the treatment room') + '.';
+}

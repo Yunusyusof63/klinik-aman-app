@@ -3,7 +3,7 @@ import type { Env } from '../db';
 import { sql } from '../db';
 import { getLang } from '../i18n';
 import { dapatkanVapid, dapatkanTokenNotif, hantarTelegram } from '../notif';
-import { binaPengumuman, teksPengumumanMs } from '../suara';
+import { binaPengumuman, teksPengumumanMs, teksPengumumanEn } from '../suara';
 import { janaGoogle, keBase64 } from '../suara_tts';
 
 export const notifRoute = new Hono<{ Bindings: Env }>();
@@ -173,17 +173,17 @@ notifRoute.get('/giliran/suara/:bahasa/:no/:bilik', (c) => hidangWav(c, c.req.pa
 // dihantar ke Google; nama/data pesakit TIDAK dihantar. Jika Google gagal, halaman
 // tiket jatuh balik ke suara espeak (/giliran/suara/...). Klinik berbilik banyak:
 // "...bilik rawatan dua." disimpan berasingan untuk setiap pasangan nombor+bilik.
-async function hidangSuaraMs(c: any, bilikMentah: string | undefined) {
+async function hidangSuaraMs(c: any, bilikMentah: string | undefined, bahasa: 'ms' | 'en' = 'ms') {
   const no = Number(c.req.param('no'));
   let bilik: number | undefined;
   if (bilikMentah !== undefined) {
     if (!/^[1-9]$/.test(bilikMentah)) return c.text('Bilik tidak sah', 404);
     bilik = Number(bilikMentah);
   }
-  const teks = teksPengumumanMs(no, bilik);
+  const teks = bahasa === 'en' ? teksPengumumanEn(no, bilik) : teksPengumumanMs(no, bilik);
   if (!teks) return c.text('Nombor tidak sah', 404);
   const db = sql(c.env);
-  const kunci = (no >= 100 ? 'ms-google-v2/' : 'ms-google-v1/') + no + (bilik ? '/b' + bilik : '');
+  const kunci = (bahasa === 'en' ? 'en-google-v1/' : no >= 100 ? 'ms-google-v2/' : 'ms-google-v1/') + no + (bilik ? '/b' + bilik : '');
   let b64: string | null = null;
   try {
     const r = await db`SELECT mp3_b64 FROM suara_cache WHERE kunci = ${kunci}`;
@@ -191,7 +191,7 @@ async function hidangSuaraMs(c: any, bilikMentah: string | undefined) {
   } catch {}
   if (!b64) {
     try {
-      const { bytes } = await janaGoogle(teks, 1);
+      const { bytes } = await janaGoogle(teks, 1, bahasa);
       b64 = keBase64(bytes);
       try { await db`INSERT INTO suara_cache (kunci, mp3_b64) VALUES (${kunci}, ${b64}) ON CONFLICT (kunci) DO NOTHING`; } catch {}
     } catch (e: any) {
@@ -205,6 +205,9 @@ async function hidangSuaraMs(c: any, bilikMentah: string | undefined) {
 }
 notifRoute.get('/giliran/suara-ms/:no', (c) => hidangSuaraMs(c, undefined));
 notifRoute.get('/giliran/suara-ms/:no/:bilik', (c) => hidangSuaraMs(c, c.req.param('bilik')));
+// Versi English (suara perempuan Google yang jelas, ganti suara robot espeak).
+notifRoute.get('/giliran/suara-en/:no', (c) => hidangSuaraMs(c, undefined, 'en'));
+notifRoute.get('/giliran/suara-en/:no/:bilik', (c) => hidangSuaraMs(c, c.req.param('bilik'), 'en'));
 
 notifRoute.post('/giliran/status/:id/diag', async (c) => {
   const id = parseInt(c.req.param('id'), 10);
