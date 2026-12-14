@@ -31,3 +31,13 @@ APP_NAME = "Ti Dental Clinic"
 
 [env.tidental.ai]
 binding = "AI"
+
+[env.stamina]
+workers_dev = false
+preview_urls = false
+
+[env.stamina.vars]
+APP_NAME = "Klinik Stamina"
+
+[env.stamina.ai]
+binding = "AI"

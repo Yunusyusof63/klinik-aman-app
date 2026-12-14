@@ -55,7 +55,9 @@ lajur/jadual pada masa depan, kemas kini `skema.sql` serentak.
 Setiap kali kod baharu menambah lajur/jadual: jalankan SQL yang sama pada **setiap** pangkalan data di bawah
 SEBELUM menolak kod ke `main`, dan kemas kini `skema.sql`.
 - `klinik-aman-sg` (Neon `fancy-salad-80560008`, branch produksi `br-wandering-sky-biepfudo`) — klinik sebenar (klinikaman.bookmyride.com.mx)
-- `myklinik-percubaan-1` (Neon `dry-cherry-58470992`) — klinik percubaan #1 (dicipta 2026-12-12; kosong)
+- `myklinik-percubaan-1` (Neon `dry-cherry-58470992`) — klinik percubaan #1 Avani Clinic (dicipta 2026-12-12; kosong)
+- `myklinik-percubaan-2` (Neon `plain-math-61867703`) — klinik percubaan #2: Ti Dental Clinic (dicipta 2026-12-12; kosong)
+- `myklinik-percubaan-3` (Neon `soft-sunset-69415521`) — klinik percubaan #3: Klinik Stamina (dicipta 2026-12-14; kosong; tamat 2027-01-13)
 
 ## Perlu diingat
 - **Jangan** guna semula `DATABASE_URL`, kata laluan atau token Telegram klinik lain.
