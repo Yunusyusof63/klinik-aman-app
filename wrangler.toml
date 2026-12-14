@@ -35,6 +35,7 @@ binding = "AI"
 [env.stamina]
 workers_dev = false
 preview_urls = false
+routes = [ { pattern = "stamina.bookmyride.com.mx", custom_domain = true } ]
 
 [env.stamina.vars]
 APP_NAME = "Klinik Stamina"
